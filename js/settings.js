@@ -1,0 +1,230 @@
+/* =========================================================
+   StayFlow — Pengaturan Admin
+   Profil bisnis, tarif AI, template WhatsApp, notifikasi, tampilan
+   ========================================================= */
+(function () {
+  'use strict';
+
+  var SF = window.StayFlow;
+  var ACCENTS = ['#2563eb', '#0ea5e9', '#7c3aed', '#16a34a', '#ea580c', '#dc2626'];
+
+  /* ---------- Simpan pengaturan ---------- */
+  function saveSettings() {
+    var s = SF.getSettings();
+    s.businessName = (document.getElementById('set-business').value || '').trim() || 'StayFlow';
+    s.propertyName = (document.getElementById('set-property').value || '').trim();
+    s.contactPhone = (document.getElementById('set-phone').value || '').trim();
+    s.contactEmail = (document.getElementById('set-email').value || '').trim();
+    s.contactAddress = (document.getElementById('set-address').value || '').trim();
+
+    var rate = Number(document.getElementById('set-ai-rate').value);
+    if (isNaN(rate) || rate < 0) { SF.toast('Tarif AI per chat tidak valid', 'error'); return; }
+    s.aiRate = rate;
+
+    s.notifications = {
+      checkin: document.getElementById('notif-checkin').checked,
+      checkout: document.getElementById('notif-checkout').checked,
+      chat: document.getElementById('notif-chat').checked,
+      marketing: document.getElementById('notif-marketing').checked
+    };
+
+    SF.setSettings(s);
+    SF.applyTheme();
+    SF.toast('Pengaturan berhasil disimpan', 'success');
+    SF.logActivity('Pengaturan admin diperbarui', 'info');
+  }
+
+  function setThemeLive(dark) {
+    var s = SF.getSettings();
+    s.appearance = s.appearance || {};
+    s.appearance.theme = dark ? 'dark' : 'light';
+    SF.setSettings(s);
+    SF.applyTheme();
+    SF.toast(dark ? 'Mode gelap diaktifkan' : 'Mode terang diaktifkan', 'success');
+  }
+
+  function setAccentLive(color) {
+    var s = SF.getSettings();
+    s.appearance = s.appearance || {};
+    s.appearance.accent = color;
+    SF.setSettings(s);
+    SF.applyTheme();
+    SF.toast('Warna aksen diperbarui', 'success');
+  }
+
+  /* ---------- Template WhatsApp ---------- */
+  function openWaTemplateModal(id) {
+    var s = SF.getSettings();
+    var tpl = id ? s.waTemplates.find(function (t) { return t.id === id; }) : null;
+    SF.openModal({
+      title: tpl ? 'Edit Template WhatsApp' : 'Tambah Template WhatsApp',
+      body:
+        '<div class="field"><label class="label">Nama Template <span class="req">*</span></label>' +
+        '<input class="input" id="wat-name" value="' + SF.esc(tpl ? tpl.name : '') + '" placeholder="Contoh: Balasan Umum" /></div>' +
+        '<div class="field"><label class="label">Isi Template <span class="req">*</span></label>' +
+        '<textarea class="textarea" id="wat-content" placeholder="Gunakan {{1}} untuk variabel...">' + SF.esc(tpl ? tpl.content : '') + '</textarea></div>' +
+        '<p class="hint">' + SF.icon('info', 12) + ' Template pesan harus sesuai kebijakan WhatsApp Business.</p>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitWaTemplate(\'' + (tpl ? tpl.id : '') + '\')">' + SF.icon('check') + ' Simpan</button>'
+    });
+  }
+
+  function submitWaTemplate(id) {
+    var name = (document.getElementById('wat-name').value || '').trim();
+    var content = (document.getElementById('wat-content').value || '').trim();
+    if (!name || !content) { SF.toast('Nama dan isi template wajib diisi', 'error'); return; }
+    var s = SF.getSettings();
+    if (id) s.waTemplates = s.waTemplates.map(function (t) { return t.id === id ? { id: t.id, name: name, content: content } : t; });
+    else s.waTemplates.push({ id: SF.uid('wt'), name: name, content: content });
+    SF.setSettings(s);
+    SF.closeModal();
+    SF.toast('Template WhatsApp disimpan', 'success');
+    SF.refresh();
+  }
+
+  function deleteWaTemplate(id) {
+    SF.confirmDialog('Hapus template WhatsApp ini?', function () {
+      var s = SF.getSettings();
+      s.waTemplates = s.waTemplates.filter(function (t) { return t.id !== id; });
+      SF.setSettings(s);
+      SF.toast('Template dihapus', 'success');
+      SF.refresh();
+    });
+  }
+
+  /* ---------- Reset data demo ---------- */
+  function resetDemo() {
+    SF.confirmDialog('Reset seluruh data ke kondisi awal (data demo)? Semua perubahan Anda akan hilang.', function () {
+      Object.keys(SF.KEYS).forEach(function (k) { SF.store.remove(SF.KEYS[k]); });
+      SF.seedData();
+      SF.applyTheme();
+      SF.toast('Data berhasil di-reset', 'success');
+      location.hash = '#dashboard';
+      SF.navigate('dashboard');
+      SF.updateBadges();
+    });
+  }
+
+  /* ---------- Render ---------- */
+  function profileCard(s) {
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Profil Bisnis</div><div class="card-sub">Informasi properti dan kontak</div></div></div>' +
+      '<div class="settings-section">' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Nama Bisnis</label><input class="input" id="set-business" value="' + SF.esc(s.businessName) + '" /></div>' +
+          '<div class="field"><label class="label">Nama Properti</label><input class="input" id="set-property" value="' + SF.esc(s.propertyName) + '" /></div>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Telepon</label><input class="input" id="set-phone" value="' + SF.esc(s.contactPhone) + '" /></div>' +
+          '<div class="field"><label class="label">Email</label><input class="input" id="set-email" value="' + SF.esc(s.contactEmail) + '" /></div>' +
+        '</div>' +
+        '<div class="field"><label class="label">Alamat</label><input class="input" id="set-address" value="' + SF.esc(s.contactAddress) + '" /></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function aiRateCard(s) {
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Tarif AI per Chat</div><div class="card-sub">Biaya setiap balasan yang dihasilkan AI</div></div>' +
+      '<span class="badge badge-purple">' + SF.icon('sparkles', 11) + ' AI</span></div>' +
+      '<div class="settings-section">' +
+        '<div class="field"><label class="label">Tarif per Chat (Rp)</label>' +
+        '<input class="input" id="set-ai-rate" type="number" min="0" value="' + (Number(s.aiRate) || 0) + '" /></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Total chat AI</div><strong>' + SF.getAIChatCount() + ' chat</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Estimasi biaya saat ini</div><strong>' + SF.fmtIDR(SF.getAICost()) + '</strong></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function notificationsCard(s) {
+    var n = s.notifications || {};
+    function row(id, title, desc, checked) {
+      return '<div class="settings-row"><div><div class="settings-row-title">' + title + '</div><div class="settings-row-desc">' + desc + '</div></div>' +
+        '<label class="switch"><input type="checkbox" id="' + id + '" ' + (checked ? 'checked' : '') + ' /><span class="switch-track"></span></label></div>';
+    }
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Notifikasi</div><div class="card-sub">Pilih aktivitas yang ingin diberitahukan</div></div></div>' +
+      '<div class="settings-section">' +
+        row('notif-checkin', 'Notifikasi Check-in', 'Beri tahu saat ada tamu check-in', n.checkin !== false) +
+        row('notif-checkout', 'Notifikasi Check-out', 'Beri tahu saat kamar kembali tersedia', n.checkout !== false) +
+        row('notif-chat', 'Notifikasi Pesan WhatsApp', 'Beri tahu saat ada pesan masuk', n.chat !== false) +
+        row('notif-marketing', 'Notifikasi Marketing', 'Pengingat jadwal campaign', !!n.marketing) +
+      '</div>' +
+    '</div>';
+  }
+
+  function appearanceCard(s) {
+    var app = s.appearance || {};
+    var dark = app.theme === 'dark';
+    var swatches = ACCENTS.map(function (c) {
+      return '<button class="swatch' + ((app.accent || '#2563eb') === c ? ' active' : '') + '" style="background:' + c + '" onclick="setAccentLive(\'' + c + '\')" title="' + c + '"></button>';
+    }).join('');
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Tampilan</div><div class="card-sub">Tema dan warna aksen aplikasi</div></div></div>' +
+      '<div class="settings-section">' +
+        '<div class="settings-row"><div><div class="settings-row-title">Mode Gelap</div><div class="settings-row-desc">Aktifkan tema gelap</div></div>' +
+        '<label class="switch"><input type="checkbox" ' + (dark ? 'checked' : '') + ' onchange="setThemeLive(this.checked)" /><span class="switch-track"></span></label></div>' +
+        '<div class="settings-row"><div><div class="settings-row-title">Warna Aksen</div><div class="settings-row-desc">Diterapkan langsung</div></div>' +
+        '<div class="flex" style="gap:8px">' + swatches + '</div></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function waTemplatesCard(s) {
+    var list = (s.waTemplates || []);
+    var items = list.length ? list.map(function (t) {
+      return '<div class="settings-row">' +
+        '<div style="min-width:0;flex:1"><div class="settings-row-title">' + SF.esc(t.name) + '</div>' +
+        '<div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px">' + SF.esc(t.content) + '</div></div>' +
+        '<div class="flex"><button class="btn btn-ghost btn-sm" onclick="openWaTemplateModal(\'' + t.id + '\')">' + SF.icon('edit', 14) + '</button>' +
+        '<button class="btn btn-danger-soft btn-sm" onclick="deleteWaTemplate(\'' + t.id + '\')">' + SF.icon('trash', 14) + '</button></div>' +
+      '</div>';
+    }).join('') : '<div class="empty"><div class="empty-icon">' + SF.icon('file') + '</div><div class="empty-title">Belum ada template</div></div>';
+
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Template WhatsApp</div><div class="card-sub">Template pesan sesuai kebijakan WhatsApp</div></div>' +
+      '<button class="btn btn-primary btn-sm" onclick="openWaTemplateModal()">' + SF.icon('plus', 14) + ' Tambah</button></div>' +
+      '<div class="card-body" style="padding:8px 20px">' + items + '</div>' +
+    '</div>';
+  }
+
+  function dangerCard() {
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Data &amp; Reset</div><div class="card-sub">Kelola data demo aplikasi</div></div></div>' +
+      '<div class="settings-section">' +
+        '<div class="settings-row"><div><div class="settings-row-title">Reset Data Demo</div><div class="settings-row-desc">Kembalikan semua data ke kondisi awal</div></div>' +
+        '<button class="btn btn-danger" onclick="resetDemo()">' + SF.icon('refresh') + ' Reset Data</button></div>' +
+        '<p class="hint mt-16">' + SF.icon('info', 12) + ' Seluruh data tersimpan di LocalStorage browser Anda dan tidak dikirim ke server mana pun.</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function render() {
+    var s = SF.getSettings();
+    return '' +
+    '<div class="flex between wrap mb-16">' +
+      '<div><h2 style="font-size:17px;font-weight:800">Pengaturan Admin</h2><div class="muted small">Kelola profil, tarif, template, dan preferensi</div></div>' +
+      '<button class="btn btn-primary" onclick="saveSettings()">' + SF.icon('check') + ' Simpan Pengaturan</button>' +
+    '</div>' +
+    '<div class="grid grid-2">' + profileCard(s) + aiRateCard(s) + '</div>' +
+    '<div class="grid grid-2 section-gap">' + notificationsCard(s) + appearanceCard(s) + '</div>' +
+    '<div class="section-gap">' + waTemplatesCard(s) + '</div>' +
+    '<div class="section-gap">' + dangerCard() + '</div>';
+  }
+
+  SF.registerView('settings', {
+    title: 'Pengaturan',
+    subtitle: 'Konfigurasi bisnis dan preferensi aplikasi',
+    adminOnly: true,
+    render: render
+  });
+
+  window.saveSettings = saveSettings;
+  window.setThemeLive = setThemeLive;
+  window.setAccentLive = setAccentLive;
+  window.openWaTemplateModal = openWaTemplateModal;
+  window.submitWaTemplate = submitWaTemplate;
+  window.deleteWaTemplate = deleteWaTemplate;
+  window.resetDemo = resetDemo;
+})();
