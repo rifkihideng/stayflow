@@ -459,6 +459,7 @@
   SF.registerView('whatsapp', {
     title: 'WhatsApp Management',
     subtitle: 'Integrasi, balasan otomatis, AI, dan simulasi percakapan',
+    staffBlocked: true,
     render: render,
     afterRender: afterRender
   });

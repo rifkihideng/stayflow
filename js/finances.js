@@ -271,6 +271,70 @@
     });
   }
 
+  /* ---------- Rekap Staff (Owner) ---------- */
+  function staffRecapCard() {
+    var map = {};
+    SF.getTransactions().forEach(function (t) {
+      var name = t.staffName || '-';
+      if (!map[name]) map[name] = { name: name, count: 0, billed: 0, received: 0 };
+      map[name].count += 1;
+      map[name].billed += (Number(t.totalBilled) || 0);
+      map[name].received += (Number(t.amountPaid) || 0);
+    });
+    var rows = Object.keys(map).map(function (k) {
+      var r = map[k];
+      return '<tr><td class="cell-main">' + SF.esc(r.name) + '</td>' +
+        '<td>' + r.count + '</td>' +
+        '<td class="mono text-right">' + SF.fmtIDR(r.billed) + '</td>' +
+        '<td class="mono text-right" style="color:var(--green);font-weight:700">' + SF.fmtIDR(r.received) + '</td></tr>';
+    }).join('');
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Rekap per Staff</div><div class="card-sub">Transaksi & pembayaran setiap staff</div></div></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>Staff</th><th>Transaksi</th><th>Total Tagihan</th><th>Pembayaran Diterima</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '</div>';
+  }
+
+  function shiftRecapCard() {
+    var list = SF.getShifts().slice().sort(function (a, b) { return b.openedAt - a.openedAt; }).slice(0, 6);
+    var meta = { aktif: ['badge-green', 'Shift Aktif'], menunggu: ['badge-amber', 'Menunggu Pemeriksaan'], selesai: ['badge-blue', 'Shift Selesai'] };
+    var rows = list.length ? list.map(function (s) {
+      var m = meta[s.status] || meta.menunggu;
+      return '<tr><td class="cell-main">' + SF.esc(s.staffName) + '</td>' +
+        '<td>' + SF.fmtDateTime(s.openedAt) + '</td>' +
+        '<td class="mono text-right">' + (s.actualCash !== null ? SF.fmtIDR(s.actualCash) : '-') + '</td>' +
+        '<td class="mono text-right" style="color:' + ((s.diff || 0) !== 0 ? 'var(--amber)' : 'var(--green)') + ';font-weight:700">' + (s.diff !== null ? SF.fmtIDR(s.diff) : '-') + '</td>' +
+        '<td><span class="badge ' + m[0] + '"><span class="dot"></span>' + m[1] + '</span></td>' +
+        '<td><button class="btn btn-ghost btn-sm" onclick="StayFlow.navigate(\'cash\')">' + SF.icon('eye', 14) + ' Detail</button></td>' +
+      '</tr>';
+    }).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">Belum ada laporan shift</td></tr>';
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Laporan Kas Shift</div><div class="card-sub">Saldo, kas aktual & selisih per staff</div></div>' +
+      '<button class="btn btn-soft btn-sm" onclick="StayFlow.navigate(\'cash\')">' + SF.icon('banknote', 14) + ' Semua Laporan</button></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>Staff</th><th>Dibuka</th><th>Kas Aktual</th><th>Selisih</th><th>Status</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '</div>';
+  }
+
+  function housekeepingRecapCard() {
+    var entries = [];
+    SF.getRooms().forEach(function (r) {
+      (r.cleaningHistory || []).forEach(function (h) {
+        entries.push({ room: r.number, by: h.cleanedBy, startedAt: h.startedAt, finishedAt: h.finishedAt, minutes: h.minutes });
+      });
+    });
+    entries.sort(function (a, b) { return b.finishedAt - a.finishedAt; });
+    var rows = entries.slice(0, 6).map(function (h) {
+      return '<tr><td class="cell-main">Kamar ' + SF.esc(h.room) + '</td>' +
+        '<td>' + SF.esc(h.by) + '</td>' +
+        '<td>' + SF.fmtDateTime(h.startedAt) + '</td>' +
+        '<td>' + SF.fmtDateTime(h.finishedAt) + '</td>' +
+        '<td>' + h.minutes + ' mnt</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">Belum ada riwayat housekeeping</td></tr>';
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Laporan Housekeeping</div><div class="card-sub">Kamar yang selesai dibersihkan</div></div></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>Kamar</th><th>Oleh</th><th>Mulai</th><th>Selesai</th><th>Durasi</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '</div>';
+  }
+
   /* ---------- Render ---------- */
   function filterBar() {
     var rooms = distinct('roomNumber');
@@ -318,6 +382,8 @@
     staffNotice +
     (SF.isAdmin() ? adminStats() : '') +
     (SF.isAdmin() ? '<div class="grid grid-sidebar section-gap">' + methodBreakdown() + staffActivity() + '</div>' : '') +
+    (SF.isAdmin() ? '<div class="grid grid-2 section-gap">' + staffRecapCard() + shiftRecapCard() + '</div>' : '') +
+    (SF.isAdmin() ? '<div class="section-gap">' + housekeepingRecapCard() + '</div>' : '') +
     '<div class="section-gap">' + tableCard() + '</div>';
   }
 
@@ -357,6 +423,7 @@
   SF.registerView('finances', {
     title: 'Keuangan',
     subtitle: 'Rekap transaksi & pendapatan',
+    staffBlocked: true,
     render: render,
     afterRender: afterRender
   });

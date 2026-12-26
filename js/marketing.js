@@ -382,6 +382,7 @@
   SF.registerView('marketing', {
     title: 'Digital Marketing',
     subtitle: 'Otomasi pemasaran dengan simulasi AI',
+    staffBlocked: true,
     render: render
   });
 

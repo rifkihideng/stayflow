@@ -92,6 +92,8 @@
         '<div class="field-static"><span class="fs-label">Estimasi Check-out (otomatis)</span><span class="fs-value" id="ci-est"></span></div>' +
         '<div class="field"><label class="label">Diskon (Rp, opsional)</label>' +
         '<input class="input" id="ci-discount" type="number" min="0" step="1000" value="0" /></div>' +
+        '<div class="field"><label class="label">Informasi Tambahan (opsional)</label>' +
+        '<textarea class="textarea" id="ci-note" rows="2" placeholder="Catatan pelayanan, permintaan khusus, dll."></textarea></div>' +
         '<div class="field-static"><span class="fs-label">Total Harga Sewa</span><span class="fs-value" id="ci-total" style="color:var(--primary)"></span></div>' +
         '<div class="form-row">' +
           '<div class="field"><label class="label">Metode Pembayaran</label>' +
@@ -145,6 +147,7 @@
     var phone = (document.getElementById('ci-phone').value || '').trim();
     var dur = parseFloat(document.getElementById('ci-duration').value);
     var discount = Math.max(0, parseFloat(document.getElementById('ci-discount').value) || 0);
+    var note = (document.getElementById('ci-note').value || '').trim();
     var method = document.getElementById('ci-method').value;
     var paidNow = document.getElementById('ci-status').value === 'lunas';
     var rate = roomRate(room);
@@ -178,6 +181,7 @@
       paymentMethod: method,
       paymentStatus: paidNow ? 'lunas' : 'belum_dibayar',
       status: 'active', paidAtCheckIn: paidNow,
+      note: note,
       paidLog: paidNow ? [{ amount: total, at: now, method: method }] : []
     };
     var txns = SF.getTransactions();
@@ -191,9 +195,10 @@
       r.checkOutAt = null;
       r.transactionId = txn.id;
     });
-    SF.logActivity('Check-in kamar ' + room.number + ' — ' + name + ' (' + SF.fmtIDR(total) + ')', 'checkin', txn.staffName);
+    SF.logActivity('Check-in kamar ' + room.number + ' — ' + name + ' (' + SF.fmtIDR(total) + ')', 'checkin', txn.staffName, { room: room.number, detail: 'Durasi ' + dur + ' jam · ' + SF.methodLabel(method) + ' · ' + (paidNow ? 'Lunas' : 'Belum dibayar') });
     SF.closeModal();
     SF.toast('Check-in berhasil. Transaksi ' + txn.id + ' tercatat.', 'success');
+    if (paidNow) SF.recordCashIncome(total, method, 'Check-in ' + name + ' — Kamar ' + room.number);
     SF.refresh();
     SF.updateBadges();
   }
@@ -333,18 +338,23 @@
 
     var checkInAt = room.checkInAt;
     var customer = room.customer;
+    var staffName = (SF.currentUser() || {}).name;
     updateRoom(id, function (r) {
-      r.status = 'available';
+      r.status = 'needs_cleaning'; // otomatis masuk antrean housekeeping
       r.customer = '';
       r.checkInAt = null;
       r.checkOutAt = now;
       r.transactionId = null;
+      r.housekeeping = { requestedAt: now, startedAt: null, startedBy: null, finishedAt: null, checklist: [false, false, false, false, false, false] };
       r.history.push({ customer: customer, checkInAt: checkInAt, checkOutAt: now, transactionId: txn.id });
     });
+    if (due > 0 && received > 0) {
+      SF.recordCashIncome(received, method, 'Check-out ' + customer + ' — Kamar ' + room.number);
+    }
 
-    SF.logActivity('Check-out kamar ' + room.number + ' — ' + customer + ' (' + SF.fmtIDR(final) + (lunas ? '' : ', belum lunas') + ')', 'checkout', (SF.currentUser() || {}).name);
+    SF.logActivity('Check-out kamar ' + room.number + ' — ' + customer + ' (' + SF.fmtIDR(final) + (lunas ? '' : ', belum lunas') + ')', 'checkout', staffName, { room: room.number, detail: otFee ? 'Overtime ' + SF.fmtIDR(otFee) : 'Tepat waktu' });
     SF.closeModal();
-    SF.toast('Check-out selesai. Kamar ' + room.number + ' tersedia kembali.', 'success');
+    SF.toast('Check-out selesai. Kamar ' + room.number + ' masuk antrean pembersihan.', 'success');
     SF.refresh();
     openReceiptModal(txn.id);
   }
@@ -417,12 +427,107 @@
   function roomToggleMaintenance(id) {
     var room = SF.getRooms().find(function (r) { return r.id === id; });
     if (!room) return;
-    if (room.status === 'occupied') { SF.toast('Lakukan check-out terlebih dahulu', 'warning'); return; }
+    if (room.status === 'occupied' || room.status === 'cleaning') { SF.toast('Tidak dapat mengubah status kamar ini saat ini', 'warning'); return; }
 
     var target = room.status === 'maintenance' ? 'available' : 'maintenance';
     updateRoom(id, function (r) { r.status = target; });
-    SF.logActivity('Kamar ' + room.number + ' diubah menjadi ' + (target === 'maintenance' ? 'Maintenance' : 'Tersedia'), 'room');
+    SF.logActivity('Kamar ' + room.number + ' diubah menjadi ' + (target === 'maintenance' ? 'Maintenance' : 'Tersedia'), 'room', (SF.currentUser() || {}).name, { room: room.number });
     SF.toast('Status kamar ' + room.number + ' diperbarui', 'success');
+    SF.refresh();
+  }
+
+  /* ---------- Housekeeping ---------- */
+  var HK_ITEMS = [
+    'Membersihkan tempat tidur',
+    'Membersihkan kamar mandi',
+    'Mengganti handuk',
+    'Memeriksa fasilitas kamar',
+    'Memeriksa barang tertinggal',
+    'Memastikan kamar siap digunakan'
+  ];
+
+  function startCleaning(id) {
+    var room = SF.getRooms().find(function (r) { return r.id === id; });
+    if (!room || room.status !== 'needs_cleaning') { SF.toast('Kamar tidak dalam antrean pembersihan', 'warning'); return; }
+    var staff = (SF.currentUser() || {}).name || 'Staff';
+    updateRoom(id, function (r) {
+      r.status = 'cleaning';
+      r.housekeeping = r.housekeeping || {};
+      r.housekeeping.startedAt = Date.now();
+      r.housekeeping.startedBy = staff;
+      r.housekeeping.checklist = r.housekeeping.checklist || [false, false, false, false, false, false];
+    });
+    SF.logActivity('Memulai housekeeping kamar ' + room.number, 'cleaning', staff, { room: room.number });
+    SF.toast('Pembersihan kamar ' + room.number + ' dimulai oleh ' + staff, 'success');
+    SF.refresh();
+    openCleaningChecklist(id);
+  }
+
+  function openCleaningChecklist(id) {
+    var room = SF.getRooms().find(function (r) { return r.id === id; });
+    if (!room) return;
+    var hk = room.housekeeping || {};
+    var items = HK_ITEMS.map(function (label, i) {
+      return '<label class="hk-item"><input type="checkbox" id="hk-' + i + '" ' + (hk.checklist && hk.checklist[i] ? 'checked' : '') + ' /><span>' + SF.esc(label) + '</span></label>';
+    }).join('');
+    SF.openModal({
+      title: 'Checklist Housekeeping — Kamar ' + room.number,
+      body: items + '<p class="hint mt-16" id="hk-progress">Progress dihitung otomatis.</p>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Nanti dulu</button>' +
+        '<button class="btn btn-success" id="hk-finish" onclick="finishCleaning(\'' + id + '\')">' + SF.icon('check') + ' Selesaikan Pembersihan</button>'
+    });
+    for (var i = 0; i < HK_ITEMS.length; i++) {
+      (function (idx) {
+        var el = document.getElementById('hk-' + idx);
+        if (el) el.addEventListener('change', function () {
+          updateRoom(id, function (r) {
+            r.housekeeping = r.housekeeping || {};
+            r.housekeeping.checklist = r.housekeeping.checklist || [false, false, false, false, false, false];
+            r.housekeeping.checklist[idx] = el.checked;
+          });
+          var done = HK_ITEMS.filter(function (_, j) {
+            var c = document.getElementById('hk-' + j);
+            return c && c.checked;
+          }).length;
+          var prog = document.getElementById('hk-progress');
+          if (prog) prog.textContent = 'Progress: ' + done + '/' + HK_ITEMS.length;
+          var btn = document.getElementById('hk-finish');
+          if (btn) btn.disabled = done !== HK_ITEMS.length;
+        });
+      })(i);
+    }
+    setTimeout(function () {
+      var done = HK_ITEMS.filter(function (_, j) {
+        var c = document.getElementById('hk-' + j);
+        return c && c.checked;
+      }).length;
+      var prog = document.getElementById('hk-progress');
+      if (prog) prog.textContent = 'Progress: ' + done + '/' + HK_ITEMS.length;
+      var btn = document.getElementById('hk-finish');
+      if (btn) btn.disabled = done !== HK_ITEMS.length;
+    }, 40);
+  }
+
+  function finishCleaning(id) {
+    var room = SF.getRooms().find(function (r) { return r.id === id; });
+    if (!room || room.status !== 'cleaning') { SF.toast('Kamar tidak sedang dibersihkan', 'warning'); return; }
+    var hk = room.housekeeping || {};
+    var done = (hk.checklist || []).filter(Boolean).length;
+    if (done !== HK_ITEMS.length) { SF.toast('Selesaikan semua checklist terlebih dahulu (' + done + '/' + HK_ITEMS.length + ')', 'warning'); return; }
+    var finishedAt = Date.now();
+    var startedAt = hk.startedAt || finishedAt;
+    updateRoom(id, function (r) {
+      r.status = 'available';
+      r.housekeeping = null;
+      r.cleaningHistory = (r.cleaningHistory || []).concat([{
+        cleanedBy: hk.startedBy || 'Staff', startedAt: startedAt, finishedAt: finishedAt,
+        minutes: Math.max(1, Math.round((finishedAt - startedAt) / 60000))
+      }]);
+    });
+    SF.logActivity('Selesai housekeeping kamar ' + room.number + ' — kamar tersedia', 'cleaning', (SF.currentUser() || {}).name, { room: room.number, detail: Math.max(1, Math.round((finishedAt - startedAt) / 60000)) + ' menit' });
+    SF.closeModal();
+    SF.toast('Kamar ' + room.number + ' siap digunakan kembali', 'success');
     SF.refresh();
   }
 
@@ -535,6 +640,13 @@
              '<div class="room-time">' + SF.icon('clock', 12) + ' Check-in ' + SF.fmtDateTime(room.checkInAt) + '</div>';
     } else if (room.status === 'maintenance') {
       body = '<div class="room-time">' + SF.icon('alert', 12) + ' Sedang dalam perawatan</div>';
+    } else if (room.status === 'needs_cleaning') {
+      body = '<div class="room-time">' + SF.icon('sparkles', 12) + ' Menunggu pembersihan (setelah check-out)</div>';
+    } else if (room.status === 'cleaning') {
+      var hk2 = room.housekeeping || {};
+      var prog = (hk2.checklist || []).filter(Boolean).length;
+      body = '<div class="room-time">' + SF.icon('sparkles', 12) + ' Dibersihkan oleh ' + SF.esc(hk2.startedBy || 'staff') + '</div>' +
+             '<div class="room-time">Checklist ' + prog + '/6</div>';
     } else {
       body = '<div class="room-time">' + SF.icon('checkCircle', 12) + ' Siap untuk disewa</div>';
     }
@@ -544,8 +656,13 @@
       actions += '<button class="btn btn-primary btn-sm" onclick="roomCheckIn(\'' + room.id + '\')">' + SF.icon('login', 14) + ' Check-in</button>';
     } else if (room.status === 'occupied') {
       actions += '<button class="btn btn-success btn-sm" onclick="roomCheckOut(\'' + room.id + '\')">' + SF.icon('logout', 14) + ' Check-out</button>';
+    } else if (room.status === 'needs_cleaning') {
+      actions += '<button class="btn btn-soft btn-sm" onclick="startCleaning(\'' + room.id + '\')">' + SF.icon('sparkles', 14) + ' Mulai Pembersihan</button>';
+    } else if (room.status === 'cleaning') {
+      actions += '<button class="btn btn-ghost btn-sm" onclick="openCleaningChecklist(\'' + room.id + '\')">' + SF.icon('check', 14) + ' Checklist</button>';
+      actions += '<button class="btn btn-success btn-sm" onclick="openCleaningChecklist(\'' + room.id + '\')">' + SF.icon('checkCircle', 14) + ' Selesaikan</button>';
     }
-    if (room.status !== 'occupied') {
+    if (room.status === 'available' || room.status === 'needs_cleaning') {
       actions += '<button class="btn btn-amber btn-sm" onclick="roomToggleMaintenance(\'' + room.id + '\')" title="' + (room.status === 'maintenance' ? 'Tandai tersedia' : 'Tandai maintenance') + '">' + SF.icon('sliders', 14) + '</button>';
     }
     actions += '<button class="btn btn-ghost btn-sm" onclick="roomShowHistory(\'' + room.id + '\')" title="Riwayat">' + SF.icon('clock', 14) + '</button>';
@@ -592,6 +709,8 @@
       all: rooms.length,
       available: rooms.filter(function (r) { return r.status === 'available'; }).length,
       occupied: rooms.filter(function (r) { return r.status === 'occupied'; }).length,
+      needs_cleaning: rooms.filter(function (r) { return r.status === 'needs_cleaning'; }).length,
+      cleaning: rooms.filter(function (r) { return r.status === 'cleaning'; }).length,
       maintenance: rooms.filter(function (r) { return r.status === 'maintenance'; }).length
     };
 
@@ -612,6 +731,8 @@
           tab('all', 'Semua') +
           tab('available', 'Tersedia') +
           tab('occupied', 'Terisi') +
+          tab('needs_cleaning', 'Perlu Dibersihkan') +
+          tab('cleaning', 'Sedang Dibersihkan') +
           tab('maintenance', 'Maintenance') +
         '</div>' +
         '<div class="card-body">' + grid + '</div>' +
@@ -641,4 +762,7 @@
   window.confirmCheckOut = confirmCheckOut;
   window.openReceiptModal = openReceiptModal;
   window.printReceipt = printReceipt;
+  window.startCleaning = startCleaning;
+  window.openCleaningChecklist = openCleaningChecklist;
+  window.finishCleaning = finishCleaning;
 })();

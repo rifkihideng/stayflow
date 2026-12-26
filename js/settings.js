@@ -225,53 +225,94 @@
     var users = SF.getUsers();
     var rows = users.length ? users.map(function (u) {
       return '<div class="settings-row">' +
-        '<div><div class="settings-row-title">' + SF.esc(u.name) + '</div>' +
-        '<div class="settings-row-desc">' + SF.esc(u.email) + '</div></div>' +
-        '<div class="flex"><span class="badge badge-gray">Staff</span>' +
-        '<button class="btn btn-danger-soft btn-sm" onclick="deleteStaff(\'' + SF.esc(u.email) + '\')">' + SF.icon('trash', 14) + '</button></div>' +
+        '<div><div class="settings-row-title">' + SF.esc(u.name) + ' <span class="mono small muted">' + SF.esc(u.id || '') + '</span></div>' +
+        '<div class="settings-row-desc">' + SF.esc(u.username) + ' · ' + SF.esc(u.email) + '</div></div>' +
+        '<div class="flex wrap">' +
+        '<span class="badge badge-gray">' + SF.esc(u.jabatan || 'Staff') + '</span>' +
+        (u.status === 'aktif' ? '<span class="badge badge-green"><span class="dot"></span>Aktif</span>' : '<span class="badge badge-red"><span class="dot"></span>Nonaktif</span>') +
+        '<button class="btn btn-ghost btn-sm" onclick="openStaffModal(\'' + SF.esc(u.email) + '\')" title="Edit">' + SF.icon('edit', 14) + '</button>' +
+        '<button class="btn btn-danger-soft btn-sm" onclick="deleteStaff(\'' + SF.esc(u.email) + '\')">' + SF.icon('trash', 14) + '</button>' +
+        '</div>' +
       '</div>';
     }).join('') : '<div class="empty"><div class="empty-icon">' + SF.icon('users') + '</div><div class="empty-title">Belum ada staff</div></div>';
     return '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Manajemen Staff</div><div class="card-sub">Akun staff untuk operasional front desk</div></div>' +
       '<button class="btn btn-primary btn-sm" onclick="openStaffModal()">' + SF.icon('plus', 14) + ' Tambah Staff</button></div>' +
       '<div class="card-body" style="padding:8px 20px">' + rows +
-      '<p class="hint mt-16">' + SF.icon('info', 12) + ' Staff hanya bisa check-in/out, input pembayaran, dan mencetak struk — tanpa akses tarif &amp; laporan keuangan.</p>' +
+      '<p class="hint mt-16">' + SF.icon('info', 12) + ' Staff hanya bisa operasional (check-in/out, pembayaran, housekeeping, kas shift) — tanpa akses tarif &amp; laporan keuangan.</p>' +
       '</div>' +
     '</div>';
   }
 
-  function openStaffModal() {
+  function openStaffModal(email) {
+    var u = email ? SF.getUsers().find(function (x) { return x.email === email; }) : null;
     SF.openModal({
-      title: 'Tambah Staff Baru',
+      title: u ? 'Edit Staff — ' + u.name : 'Tambah Staff Baru',
       body:
-        '<div class="field"><label class="label">Nama Staff <span class="req">*</span></label>' +
-        '<input class="input" id="staff-name" placeholder="Contoh: Rina Front Desk" /></div>' +
-        '<div class="field"><label class="label">Email Login <span class="req">*</span></label>' +
-        '<input class="input" id="staff-email" placeholder="Contoh: rina@stayflow.id" /></div>' +
-        '<div class="field"><label class="label">Password <span class="req">*</span></label>' +
-        '<input class="input" id="staff-pass" type="text" placeholder="Minimal 6 karakter" /></div>',
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Nama Lengkap <span class="req">*</span></label>' +
+          '<input class="input" id="staff-name" placeholder="Contoh: Rina Front Desk" value="' + SF.esc(u ? u.name : '') + '" /></div>' +
+          '<div class="field"><label class="label">Jabatan</label>' +
+          '<select class="select" id="staff-jabatan">' +
+            ['Front Desk', 'Housekeeping', 'Resepsionis', 'Kasir', 'Umum'].map(function (j) {
+              return '<option' + (u && u.jabatan === j ? ' selected' : '') + '>' + j + '</option>';
+            }).join('') +
+          '</select></div>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Username <span class="req">*</span></label>' +
+          '<input class="input" id="staff-username" placeholder="Contoh: rina" value="' + SF.esc(u ? u.username : '') + '" /></div>' +
+          '<div class="field"><label class="label">Email Login <span class="req">*</span></label>' +
+          '<input class="input" id="staff-email" placeholder="Contoh: rina@stayflow.id" value="' + SF.esc(u ? u.email : '') + '" /></div>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Password <span class="req">*</span></label>' +
+          '<input class="input" id="staff-pass" type="text" placeholder="Minimal 6 karakter" value="' + SF.esc(u ? u.pass : '') + '" /></div>' +
+          '<div class="field"><label class="label">Status Akun</label>' +
+          '<select class="select" id="staff-status">' +
+            '<option value="aktif"' + (!u || u.status !== 'nonaktif' ? ' selected' : '') + '>Aktif</option>' +
+            '<option value="nonaktif"' + (u && u.status === 'nonaktif' ? ' selected' : '') + '>Nonaktif</option>' +
+          '</select></div>' +
+        '</div>',
       footer:
         '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
-        '<button class="btn btn-primary" onclick="submitStaff()">' + SF.icon('plus') + ' Simpan Staff</button>'
+        '<button class="btn btn-primary" onclick="submitStaff(\'' + SF.esc(u ? u.email : '') + '\')">' + SF.icon('check') + ' Simpan Staff</button>'
     });
   }
 
-  function submitStaff() {
+  function submitStaff(originalEmail) {
     var name = (document.getElementById('staff-name').value || '').trim();
+    var username = (document.getElementById('staff-username').value || '').trim().toLowerCase();
     var email = (document.getElementById('staff-email').value || '').trim().toLowerCase();
     var pass = (document.getElementById('staff-pass').value || '').trim();
+    var jabatan = document.getElementById('staff-jabatan').value;
+    var status = document.getElementById('staff-status').value;
     if (!name) { SF.toast('Nama staff wajib diisi', 'error'); return; }
+    if (!/^[a-z0-9_.-]{3,}$/.test(username)) { SF.toast('Username min. 3 karakter (huruf/angka/. _ -)', 'error'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { SF.toast('Format email tidak valid', 'error'); return; }
     if (pass.length < 6) { SF.toast('Password minimal 6 karakter', 'error'); return; }
     var users = SF.getUsers();
-    if (users.some(function (u) { return u.email === email; }) || email === 'admin@stayflow.id') {
+    if (users.some(function (x) { return x.email === email && x.email !== originalEmail; }) || email === 'admin@stayflow.id') {
       SF.toast('Email sudah terdaftar', 'error'); return;
     }
-    users.push({ name: name, email: email, pass: pass, role: 'staff' });
+    if (users.some(function (x) { return x.username === username && x.email !== originalEmail; })) {
+      SF.toast('Username sudah dipakai', 'error'); return;
+    }
+    if (originalEmail) {
+      users = users.map(function (x) {
+        return x.email === originalEmail ? Object.assign({}, x, { name: name, username: username, email: email, pass: pass, jabatan: jabatan, status: status }) : x;
+      });
+    } else {
+      var maxN = users.reduce(function (m, x) {
+        var n = parseInt((x.id || '').replace('STF-', ''), 10) || 0;
+        return Math.max(m, n);
+      }, 0);
+      users.push({ id: 'STF-' + ('00' + (maxN + 1)).slice(-3), name: name, username: username, email: email, pass: pass, role: 'staff', jabatan: jabatan, status: status, createdAt: Date.now() });
+    }
     SF.setUsers(users);
     SF.closeModal();
-    SF.toast('Staff "' + name + '" ditambahkan', 'success');
-    SF.logActivity('Staff baru ditambahkan: ' + name, 'info', (SF.currentUser() || {}).name);
+    SF.toast('Akun staff disimpan', 'success');
+    SF.logActivity((originalEmail ? 'Data staff diperbarui' : 'Staff baru ditambahkan') + ': ' + name, 'info', (SF.currentUser() || {}).name);
     SF.refresh();
   }
 
@@ -281,6 +322,28 @@
       SF.toast('Akun staff dihapus', 'success');
       SF.refresh();
     });
+  }
+
+  function operationalCard(s) {
+    var allow = s.allowExpenses !== false;
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Operasional</div><div class="card-sub">Izin untuk staff</div></div></div>' +
+      '<div class="settings-section">' +
+        '<div class="settings-row"><div><div class="settings-row-title">Izinkan Staff Mencatat Pengeluaran Operasional</div>' +
+        '<div class="settings-row-desc">Jika aktif, staff dapat menambah pengeluaran pada kas shift</div></div>' +
+        '<label class="switch"><input type="checkbox" ' + (allow ? 'checked' : '') + ' onchange="setAllowExpenses(this.checked)" /><span class="switch-track"></span></label></div>' +
+        '<div class="settings-row"><div><div class="settings-row-title">Notifikasi Operasional Otomatis</div>' +
+        '<div class="settings-row-desc">Check-out mendekati/terlambat, antrean housekeeping, tagihan belum lunas</div></div>' +
+        '<span class="badge badge-green"><span class="dot"></span>Selalu Aktif</span></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function setAllowExpenses(v) {
+    var s = SF.getSettings();
+    s.allowExpenses = !!v;
+    SF.setSettings(s);
+    SF.toast(v ? 'Staff dapat mencatat pengeluaran operasional' : 'Pengeluaran operasional staff dinonaktifkan', 'success');
   }
 
   function dangerCard() {
@@ -304,6 +367,7 @@
     '<div class="grid grid-2">' + profileCard(s) + aiRateCard(s) + '</div>' +
     '<div class="grid grid-2 section-gap">' + notificationsCard(s) + appearanceCard(s) + '</div>' +
     '<div class="grid grid-2 section-gap">' + ratesCard(s) + usersCard() + '</div>' +
+    '<div class="section-gap">' + operationalCard(s) + '</div>' +
     '<div class="section-gap">' + waTemplatesCard(s) + '</div>' +
     '<div class="section-gap">' + dangerCard() + '</div>';
   }
@@ -326,4 +390,5 @@
   window.openStaffModal = openStaffModal;
   window.submitStaff = submitStaff;
   window.deleteStaff = deleteStaff;
+  window.setAllowExpenses = setAllowExpenses;
 })();

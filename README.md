@@ -11,10 +11,28 @@ Buka `index.html` di browser.
 
 ## Akun Demo
 
-| Role  | Email              | Password  |
-|-------|--------------------|-----------|
-| Admin | admin@stayflow.id  | admin123  |
-| Staff | staff@stayflow.id  | staff123  |
+| Role  | Email/Username    | Password  |
+|-------|-------------------|-----------|
+| Admin | admin@stayflow.id | admin123  |
+| Staff | staff@stayflow.id / staffops | staff123 |
+
+## Dashboard Staff & Operasional
+
+Sistem memiliki **dua dashboard terpisah** dengan sumber data yang sama (LocalStorage):
+
+- **Dashboard Owner** (`#dashboard`) — bisnis, harga, staff, transaksi, laporan keuangan, WhatsApp, AI, spreadsheet, marketing.
+- **Dashboard Staff** (`#staff`) — kamar, check-in/out, pembayaran, housekeeping, data pelanggan, kas shift, laporan kerja.
+
+Setelah login, Admin otomatis diarahkan ke Dashboard Owner dan Staff ke Dashboard Staff.
+
+### Housekeeping
+Setelah check-out, kamar otomatis berstatus **Perlu Dibersihkan** → staff menekan *Mulai Pembersihan* (status *Sedang Dibersihkan*) → menyelesaikan 6 checklist → kamar kembali **Tersedia**. Waktu & identitas staff tersimpan, dan Owner melihat laporan housekeeping di halaman Keuangan.
+
+### Kas Shift
+Staff memulai shift dengan saldo awal; pemasukan (Tunai/QRIS/Transfer/E-wallet) tercatat otomatis dari pembayaran, pengeluaran opsional (jika diizinkan Admin). Penutupan shift membandingkan *kas sistem − kas aktual = selisih* (wajib keterangan bila ada selisih) + laporan serah terima. Status: **Shift Aktif → Menunggu Pemeriksaan → Shift Selesai** (Owner yang memeriksa).
+
+### Notifikasi & Aktivitas
+Ikon lonceng menampilkan notifikasi operasional otomatis (check-out mendekati/terlambat, antrean housekeeping, tagihan belum lunas, maintenance, laporan shift). Semua aktivitas staff tercatat di log (staff, jenis, data, waktu, nomor kamar) dan tidak dapat dihapus oleh Staff.
 
 ## Transaksi & Keuangan
 
@@ -33,9 +51,12 @@ Check-in otomatis membuat catatan transaksi (ID otomatis `TRX-YYYYMMDD-XXX`) yan
 | Pendapatan per metode pembayaran            | ✅ | ❌ |
 | Mengatur tarif kamar & mengelola staff      | ✅ | ❌ |
 | Menghapus transaksi tercatat                | ✅ | ❌ |
+| Rekap per staff, laporan kas & housekeeping | ✅ | ❌ |
 | Check-in / Check-out                        | ✅ | ✅ |
-| Input pembayaran & cetak struk              | ✅ | ✅ |
-| Melihat transaksi operasional               | ✅ | ✅ |
+| Housekeeping (mulai, checklist, selesai)    | ✅ | ✅ |
+| Kas shift & laporan shift                   | ✅ | ✅ (shift sendiri) |
+| Proses pembayaran & cetak struk             | ✅ | ✅ |
+| Lihat transaksi operasional & pelanggan     | ✅ | ✅ |
 
 ## Otomasi Bot dengan n8n
 

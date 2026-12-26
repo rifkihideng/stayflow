@@ -11,6 +11,8 @@
   window.ROOM_STATUS = {
     available: { label: 'Tersedia', cls: 'badge-green', color: '#16a34a' },
     occupied: { label: 'Terisi', cls: 'badge-blue', color: '#2563eb' },
+    needs_cleaning: { label: 'Perlu Dibersihkan', cls: 'badge-cyan', color: '#0891b2' },
+    cleaning: { label: 'Sedang Dibersihkan', cls: 'badge-purple', color: '#7c3aed' },
     maintenance: { label: 'Maintenance', cls: 'badge-amber', color: '#d97706' }
   };
 
@@ -129,6 +131,8 @@
             '<div class="legend mt-16">' +
               '<span class="legend-item"><span class="legend-swatch" style="background:#16a34a"></span>Tersedia (' + available + ')</span>' +
               '<span class="legend-item"><span class="legend-swatch" style="background:#2563eb"></span>Terisi (' + occupied + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#0891b2"></span>Perlu Dibersihkan (' + countByStatus(rooms, 'needs_cleaning') + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#7c3aed"></span>Sedang Dibersihkan (' + countByStatus(rooms, 'cleaning') + ')</span>' +
               '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>Maintenance (' + maintenance + ')</span>' +
             '</div>' +
           '</div>' +
@@ -174,9 +178,13 @@
 
     var donut = document.getElementById('donut-chart');
     if (donut) {
+      var needsClean = countByStatus(rooms, 'needs_cleaning');
+      var cleaning = countByStatus(rooms, 'cleaning');
       SF.drawDonut(donut, [
         { label: 'Tersedia', value: available, color: '#16a34a' },
         { label: 'Terisi', value: occupied, color: '#2563eb' },
+        { label: 'Perlu Dibersihkan', value: needsClean, color: '#0891b2' },
+        { label: 'Sedang Dibersihkan', value: cleaning, color: '#7c3aed' },
         { label: 'Maintenance', value: maintenance, color: '#d97706' }
       ], occupancy + '%', 'Okupansi');
     }
@@ -194,6 +202,7 @@
   SF.registerView('dashboard', {
     title: 'Dashboard',
     subtitle: 'Ringkasan performa bisnis Anda',
+    staffBlocked: true,
     render: render,
     afterRender: afterRender
   });

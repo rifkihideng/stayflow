@@ -17,6 +17,8 @@
     marketingTemplates: 'stayflow_marketing_templates',
     activity: 'stayflow_activity',
     transactions: 'stayflow_transactions',
+    shifts: 'stayflow_shifts',
+    customerNotes: 'stayflow_customer_notes',
     users: 'stayflow_users',
     session: 'stayflow_session',
     seeded: 'stayflow_seeded_v2'
@@ -157,7 +159,8 @@
         { id: 'wt2', name: 'Info Harga', content: 'Untuk informasi harga lengkap, silakan kunjungi situs kami atau balas dengan kata "katalog".' }
       ],
       notifications: { checkin: true, checkout: true, chat: true, marketing: false },
-      appearance: { theme: 'light', accent: '#2563eb' }
+      appearance: { theme: 'light', accent: '#2563eb' },
+      allowExpenses: true
     };
   }
 
@@ -388,10 +391,78 @@
 
   /* ---------- Staff (akun tambahan, admin mengelola) ---------- */
   function defaultUsers() {
-    return [{ name: 'Staff Operasional', email: 'staff@stayflow.id', pass: 'staff123', role: 'staff' }];
+    return [{
+      id: 'STF-001', name: 'Staff Operasional', username: 'staffops',
+      email: 'staff@stayflow.id', pass: 'staff123', role: 'staff',
+      jabatan: 'Front Desk', status: 'aktif', createdAt: Date.now()
+    }];
   }
   function getUsers() { return read(KEYS.users, defaultUsers()); }
   function setUsers(u) { write(KEYS.users, u); }
+
+  /* Migrasi: lengkapi field akun staff lama (id, username, jabatan, status) */
+  function ensureUsers() {
+    var users = getUsers();
+    if (!users.length) return;
+    var changed = false;
+    users = users.map(function (u, i) {
+      if (u.id && u.username && u.jabatan && u.status) return u;
+      changed = true;
+      var copy = Object.assign({}, u);
+      if (!copy.id) copy.id = 'STF-' + ('00' + (i + 1)).slice(-2);
+      if (!copy.username) copy.username = (u.email || '').split('@')[0] || 'staff' + (i + 1);
+      if (!copy.jabatan) copy.jabatan = 'Front Desk';
+      if (!copy.status) copy.status = 'aktif';
+      if (!copy.createdAt) copy.createdAt = Date.now();
+      return copy;
+    });
+    if (changed) setUsers(users);
+  }
+
+  /* ---------- Kas Shift ---------- */
+  function getShifts() { return read(KEYS.shifts, []); }
+  function setShifts(s) { write(KEYS.shifts, s); }
+
+  /* ---------- Catatan pelanggan ---------- */
+  function getCustomerNotes() { return read(KEYS.customerNotes, {}); }
+  function setCustomerNotes(n) { write(KEYS.customerNotes, n); }
+  function getActiveShift(staffId) {
+    return getShifts().find(function (s) { return s.status === 'aktif' && s.staffId === staffId; }) || null;
+  }
+  function recordCashIncome(amount, method, note) {
+    if (!amount) return;
+    var u = currentUser();
+    if (!u || u.role !== 'staff') return;
+    var shift = getActiveShift(u.id);
+    if (!shift) return;
+    var shifts = getShifts().map(function (s) {
+      if (s.id !== shift.id) return s;
+      var copy = Object.assign({}, s);
+      copy.entries = (s.entries || []).concat([{
+        id: uid('e'), kind: 'in', method: method || 'tunai',
+        amount: Math.round(amount), note: note || 'Pembayaran transaksi', at: Date.now()
+      }]);
+      return copy;
+    });
+    setShifts(shifts);
+  }
+  function shiftSummary(shift) {
+    var byMethod = {};
+    var cashIn = 0, expenses = 0, totalIn = 0;
+    (shift.entries || []).forEach(function (e) {
+      if (e.kind === 'in') {
+        totalIn += e.amount;
+        if (e.method === 'tunai') cashIn += e.amount;
+        byMethod[e.method] = (byMethod[e.method] || 0) + e.amount;
+      } else {
+        expenses += e.amount;
+      }
+    });
+    return {
+      totalIn: totalIn, cashIn: cashIn, expenses: expenses, byMethod: byMethod,
+      expectedCash: (shift.openingBalance || 0) + cashIn - expenses
+    };
+  }
 
   /* ---------- Derived AI stats ---------- */
   function getAIChatCount() {
@@ -414,10 +485,14 @@
   }
 
   /* ---------- Activity log ---------- */
-  function logActivity(text, type, staffName) {
+  function logActivity(text, type, staffName, opts) {
+    var o = opts || {};
     var list = getActivity();
-    list.unshift({ id: uid('ac'), time: Date.now(), text: text, type: type || 'info', staff: staffName || null });
-    if (list.length > 100) list = list.slice(0, 100);
+    list.unshift({
+      id: uid('ac'), time: Date.now(), text: text, type: type || 'info',
+      staff: staffName || null, room: o.room || null, detail: o.detail || null
+    });
+    if (list.length > 200) list = list.slice(0, 200);
     setActivity(list);
   }
 
@@ -606,10 +681,18 @@
     var view = views[name];
     if (view.adminOnly && !isAdmin()) {
       toast('Halaman ini khusus untuk Admin', 'warning');
-      name = 'dashboard';
+      name = isAdmin() ? 'dashboard' : 'staff';
+      view = views[name];
+    }
+    if (view.staffBlocked && !isAdmin()) {
+      toast('Halaman ini khusus untuk Owner/Admin', 'warning');
+      name = 'staff';
       view = views[name];
     }
     currentView = name;
+    if ((location.hash || '') !== '#' + name) {
+      location.hash = '#' + name;
+    }
 
     var navItems = document.querySelectorAll('.nav-item');
     navItems.forEach(function (el) {
@@ -652,6 +735,84 @@
       badge.textContent = unread;
       badge.hidden = unread === 0;
     }
+    var notifCount = computeNotifications().length;
+    var nc = document.getElementById('notif-count');
+    if (nc) {
+      nc.textContent = notifCount;
+      nc.hidden = notifCount === 0;
+    }
+  }
+
+  /* ---------- Notifikasi operasional (dihitung dari data) ---------- */  var NOTIF_META = {
+    late: { icon: 'alert', color: 'var(--red)', bg: 'var(--red-bg)' },
+    near: { icon: 'clock', color: 'var(--amber)', bg: 'var(--amber-bg)' },
+    cleaning: { icon: 'sparkles', color: 'var(--cyan)', bg: 'var(--cyan-bg)' },
+    maintenance: { icon: 'sliders', color: 'var(--amber)', bg: 'var(--amber-bg)' },
+    unpaid: { icon: 'banknote', color: 'var(--red)', bg: 'var(--red-bg)' },
+    shift: { icon: 'users', color: 'var(--purple)', bg: 'var(--purple-bg)' }
+  };
+
+  function computeNotifications() {
+    var out = [];
+    var now = Date.now();
+    var H = 3600000;
+    getRooms().forEach(function (r) {
+      if (r.status === 'needs_cleaning') {
+        out.push({ type: 'cleaning', title: 'Kamar ' + r.number + ' perlu dibersihkan', text: 'Selesaikan checklist housekeeping agar kamar kembali tersedia.', time: (r.housekeeping && r.housekeeping.requestedAt) || now });
+      } else if (r.status === 'cleaning') {
+        out.push({ type: 'cleaning', title: 'Kamar ' + r.number + ' sedang dibersihkan', text: 'Pembersihan oleh ' + ((r.housekeeping && r.housekeeping.startedBy) || 'staff') + '.', time: (r.housekeeping && r.housekeeping.startedAt) || now });
+      } else if (r.status === 'maintenance') {
+        out.push({ type: 'maintenance', title: 'Kamar ' + r.number + ' dalam maintenance', text: 'Kamar tidak dapat disewakan selama perawatan.', time: now });
+      } else if (r.status === 'occupied') {
+        var txn = r.transactionId ? getTransactions().find(function (t) { return t.id === r.transactionId && t.status === 'active'; }) : null;
+        if (txn) {
+          var est = txn.estimatedCheckOutAt;
+          if (now > est) {
+            out.push({ type: 'late', title: 'Kamar ' + r.number + ' terlambat check-out', text: 'Estimasi ' + fmtTime(est) + ' — hitung overtime saat check-out.', time: est });
+          } else if (now >= est - H) {
+            out.push({ type: 'near', title: 'Kamar ' + r.number + ' mendekati waktu check-out', text: 'Estimasi check-out pukul ' + fmtTime(est) + '.', time: now });
+          }
+          if (txn.paymentStatus !== 'lunas') {
+            out.push({ type: 'unpaid', title: 'Tagihan belum dibayar — ' + txn.customerName, text: 'Kamar ' + r.number + ' memiliki sisa ' + fmtIDR((txn.totalBilled || 0) - (txn.amountPaid || 0)) + '.', time: now });
+          }
+        }
+      }
+    });
+    var u = currentUser();
+    if (u && u.role === 'admin') {
+      getShifts().forEach(function (s) {
+        if (s.status === 'menunggu') {
+          out.push({ type: 'shift', title: 'Laporan shift menunggu pemeriksaan', text: s.staffName + ' — selisih kas ' + fmtIDR(s.diff || 0) + '.', time: s.closedAt || now });
+        }
+      });
+    } else if (u) {
+      getShifts().forEach(function (s) {
+        if (s.status === 'aktif' && s.staffId !== u.id) {
+          out.push({ type: 'shift', title: 'Shift aktif oleh ' + s.staffName, text: 'Dibuka ' + timeAgo(s.openedAt) + '. Lakukan serah terima saat pergantian shift.', time: s.openedAt });
+        }
+      });
+    }
+    out.sort(function (a, b) { return b.time - a.time; });
+    return out.slice(0, 14);
+  }
+
+  function openNotifications() {
+    var list = computeNotifications();
+    var body = list.length ? list.map(function (n) {
+      var meta = NOTIF_META[n.type] || NOTIF_META.near;
+      return '<div class="notif-item">' +
+        '<div class="ni-icon" style="background:' + meta.bg + ';color:' + meta.color + '">' + icon(meta.icon, 16) + '</div>' +
+        '<div style="min-width:0"><div class="notif-title">' + esc(n.title) + '</div>' +
+        '<div class="small muted">' + esc(n.text) + '</div>' +
+        '<div class="activity-time">' + timeAgo(n.time) + '</div></div>' +
+      '</div>';
+    }).join('') : '<div class="empty"><div class="empty-icon">' + icon('checkCircle') + '</div><div class="empty-title">Tidak ada notifikasi</div><div class="empty-sub">Semua operasional berjalan normal.</div></div>';
+    openModal({
+      title: 'Pusat Notifikasi',
+      large: true,
+      body: '<div style="padding-top:4px">' + body + '</div>'
+    });
+    updateBadges();
   }
 
   function applyTheme() {
@@ -672,15 +833,19 @@
   }
 
   function login(email, pass) {
-    if (email === 'admin@stayflow.id') {
+    var key = (email || '').trim().toLowerCase();
+    if (key === 'admin@stayflow.id' || key === 'admin') {
       if (ADMIN_ACCOUNT.pass !== pass) return { ok: false, message: 'Password salah. Coba lagi.' };
-      store.set(KEYS.session, { email: email, name: ADMIN_ACCOUNT.name, role: 'admin' });
+      store.set(KEYS.session, { email: 'admin@stayflow.id', id: 'ADMIN-001', name: ADMIN_ACCOUNT.name, role: 'admin' });
       return { ok: true, user: ADMIN_ACCOUNT };
     }
-    var u = getUsers().find(function (x) { return x.email === email; });
-    if (!u) return { ok: false, message: 'Email tidak terdaftar. Gunakan salah satu akun demo di bawah.' };
+    var u = getUsers().find(function (x) {
+      return x.email === key || (x.username && x.username.toLowerCase() === key);
+    });
+    if (!u) return { ok: false, message: 'Email/username tidak terdaftar.' };
+    if (u.status === 'nonaktif') return { ok: false, message: 'Akun ini dinonaktifkan oleh Admin.' };
     if (u.pass !== pass) return { ok: false, message: 'Password salah. Coba lagi.' };
-    store.set(KEYS.session, { email: u.email, name: u.name, role: u.role || 'staff' });
+    store.set(KEYS.session, { email: u.email, id: u.id, name: u.name, username: u.username, role: u.role || 'staff' });
     return { ok: true, user: { name: u.name, role: u.role || 'staff' } };
   }
 
@@ -711,11 +876,21 @@
     var sideAva = document.getElementById('sidebar-avatar');
     var topAva = document.getElementById('topbar-avatar');
     if (nameEl) nameEl.textContent = u.name;
-    if (roleEl) roleEl.textContent = u.role === 'admin' ? 'Administrator' : 'Staff Operasional';
+    if (roleEl) {
+      if (u.role === 'admin') roleEl.textContent = 'Owner / Administrator';
+      else {
+        var me = getUsers().find(function (x) { return x.id === u.id || x.email === u.email; });
+        roleEl.textContent = (me && me.jabatan) ? me.jabatan : 'Staff';
+      }
+    }
     if (sideAva) sideAva.textContent = initials;
     if (topAva) topAva.textContent = initials;
-    var settingsNav = document.querySelector('[data-view="settings"]');
-    if (settingsNav) settingsNav.hidden = !isAdmin();
+    // Visibilitas menu sesuai role
+    var admin = isAdmin();
+    document.querySelectorAll('.nav-item[data-role]').forEach(function (el) {
+      var role = el.getAttribute('data-role');
+      el.hidden = role === 'owner' ? !admin : role === 'staff' ? admin : false;
+    });
   }
 
   function onLoginSubmit(e) {
@@ -738,14 +913,21 @@
     hideLoginScreen();
     updateUserUI();
     updateBadges();
-    var initial = (location.hash || '#dashboard').replace('#', '');
-    navigate(initial || 'dashboard');
+    var target = isAdmin() ? 'dashboard' : 'staff';
+    if (!isAdmin()) {
+      var hash = (location.hash || '').replace('#', '');
+      var view = views[hash];
+      if (hash && view && !(view.staffBlocked) && !(view.adminOnly)) target = hash;
+    }
+    location.hash = '#' + target;
+    navigate(target);
   }
 
   /* ---------- Init ---------- */
   function init() {
     ensureSeed();
     ensureTransactions();
+    ensureUsers();
     applyTheme();
 
     // Icons
@@ -760,7 +942,7 @@
       var action = actionEl.getAttribute('data-action');
       if (action === 'open-sidebar') openSidebar();
       else if (action === 'close-sidebar') closeSidebar();
-      else if (action === 'notify') toast('Tidak ada notifikasi baru', 'primary');
+      else if (action === 'notify') openNotifications();
       else if (action === 'logout') logout();
     });
 
@@ -831,8 +1013,17 @@
     currentUser: currentUser,
     getTransactions: getTransactions,
     setTransactions: setTransactions,
+    getShifts: getShifts,
+    setShifts: setShifts,
+    getActiveShift: getActiveShift,
+    recordCashIncome: recordCashIncome,
+    shiftSummary: shiftSummary,
+    computeNotifications: computeNotifications,
+    openNotifications: openNotifications,
     getUsers: getUsers,
     setUsers: setUsers,
+    getCustomerNotes: getCustomerNotes,
+    setCustomerNotes: setCustomerNotes,
     getRoomRate: getRoomRate,
     genTxnId: genTxnId,
     methodLabel: methodLabel,

@@ -418,6 +418,8 @@ body.dark .btn-soft:hover { background: #27395e; }
 }
 .room-card.available::before { background: var(--green); }
 .room-card.occupied::before { background: var(--primary); }
+.room-card.needs_cleaning::before { background: var(--cyan); }
+.room-card.cleaning::before { background: var(--purple); }
 .room-card.maintenance::before { background: var(--amber); }
 .room-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .room-number { font-size: 17px; font-weight: 800; letter-spacing: -0.3px; }
@@ -723,6 +725,34 @@ body.dark .warning-box { border-color: #6b5314; color: #e7c36a; }
 .receipt .r-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13px; }
 .receipt .r-total { font-weight: 800; font-size: 15px; border-top: 1px dashed #999; margin-top: 6px; padding-top: 6px; }
 .receipt .r-foot { text-align: center; font-size: 11.5px; color: #666; margin-top: 14px; }
+
+/* ---------- Notifikasi ---------- */
+.notif-count {
+  position: absolute; top: -6px; right: -6px;
+  background: var(--red); color: #fff;
+  font-size: 10px; font-weight: 800; line-height: 1;
+  min-width: 17px; height: 17px; border-radius: 9px;
+  padding: 4px 5px;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid var(--surface);
+}
+.notif-item { display: flex; gap: 11px; padding: 11px 0; border-bottom: 1px solid var(--border); align-items: flex-start; }
+.notif-item:last-child { border-bottom: none; }
+.ni-icon {
+  width: 32px; height: 32px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.notif-title { font-weight: 700; font-size: 13.5px; }
+
+/* ---------- Housekeeping ---------- */
+.hk-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  margin-bottom: 8px; cursor: pointer; font-size: 13.5px; font-weight: 600;
+  transition: background 0.12s, border-color 0.12s;
+}
+.hk-item:hover { background: var(--surface-2); }
+.hk-item input { width: 16px; height: 16px; accent-color: var(--green); }
 
 /* ---------- Login Screen ---------- */
 .login-screen {
