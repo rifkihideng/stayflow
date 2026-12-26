@@ -275,6 +275,25 @@
     }
   }
 
+  /* Migrasi pengaturan: lengkapi field baru yang belum ada di LocalStorage lama */
+  function ensureSettings() {
+    var s = read(KEYS.settings, null);
+    if (!s) return; // belum ada pengaturan — akan dibuat oleh seed
+    var d = defaultSettings();
+    var changed = false;
+    Object.keys(d).forEach(function (k) {
+      if (s[k] === undefined || s[k] === null) { s[k] = d[k]; changed = true; }
+    });
+    // Merged mendalam untuk object tersarang
+    ['appearance', 'notifications', 'roomRates'].forEach(function (group) {
+      if (!s[group] || typeof s[group] !== 'object') { s[group] = d[group]; changed = true; return; }
+      Object.keys(d[group] || {}).forEach(function (k) {
+        if (s[group][k] === undefined || s[group][k] === null) { s[group][k] = d[group][k]; changed = true; }
+      });
+    });
+    if (changed) write(KEYS.settings, s);
+  }
+
   /* ---------- Data accessors ---------- */
   function getRooms() { return read(KEYS.rooms, []); }
   function setRooms(r) { write(KEYS.rooms, r); }
@@ -1051,6 +1070,7 @@
   /* ---------- Init ---------- */
   function init() {
     ensureSeed();
+    ensureSettings();
     ensureTransactions();
     ensureUsers();
     applyTheme();
