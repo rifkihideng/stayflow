@@ -837,7 +837,10 @@
     closeSidebar();
   }
 
-  function refresh() { if (currentView) navigate(currentView); }
+  function refresh() {
+    if (currentView) navigate(currentView);
+    updateBadges();
+  }
 
   function openSidebar() {
     document.getElementById('sidebar').classList.add('open');

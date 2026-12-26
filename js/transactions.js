@@ -42,7 +42,7 @@
       var status = SF.PAYMENT_STATUS[t.paymentStatus] || SF.PAYMENT_STATUS.belum_dibayar;
       var remaining = Math.max(0, (Number(t.totalBilled) || 0) - (Number(t.amountPaid) || 0));
       var actions = '<button class="btn btn-ghost btn-sm" onclick="printReceipt(\'' + t.id + '\')" title="Cetak struk">' + SF.icon('printer', 14) + '</button>';
-      if (t.paymentStatus !== 'lunas') {
+      if (t.paymentStatus !== 'lunas' && t.status !== 'cancelled') {
         actions += '<button class="btn btn-success btn-sm" onclick="openPaymentModal(\'' + t.id + '\')" title="Proses pembayaran">' + SF.icon('banknote', 14) + ' Bayar</button>';
       }
       return '<tr>' +
@@ -67,6 +67,7 @@
   function openPaymentModal(id) {
     var t = SF.getTransactions().find(function (x) { return x.id === id; });
     if (!t) return;
+    if (t.status === 'cancelled') { SF.toast('Transaksi ini telah dibatalkan', 'warning'); return; }
     if (t.paymentStatus === 'lunas') { SF.toast('Transaksi sudah lunas', 'warning'); return; }
     var remaining = Math.max(0, (Number(t.totalBilled) || 0) - (Number(t.amountPaid) || 0));
     var methods = SF.PAYMENT_METHODS.map(function (m) {
@@ -84,7 +85,8 @@
           '<input class="input" id="pay-amount" type="number" min="0" step="1000" value="' + remaining + '" oninput="recalcPayment()" /></div>' +
           '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="pay-method">' + methods + '</select></div>' +
         '</div>' +
-        '<div class="field-static"><span class="fs-label">Kembalian</span><span class="fs-value" id="pay-change">' + SF.fmtIDR(0) + '</span></div>',
+        '<div class="field-static"><span class="fs-label">Kembalian</span><span class="fs-value" id="pay-change">' + SF.fmtIDR(0) + '</span></div>' +
+        '<p class="hint">' + SF.icon('info', 12) + ' Simulasi pembayaran (LocalStorage) — bukan pembayaran terverifikasi bank/payment gateway.</p>',
       footer:
         '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
         '<button class="btn btn-success" onclick="submitPayment(\'' + id + '\')">' + SF.icon('check') + ' Simpan Pembayaran</button>'
@@ -101,12 +103,18 @@
     changeEl.textContent = SF.fmtIDR(Math.max(0, amt - remaining));
   }
 
+  var payBusy = false;
   function submitPayment(id) {
+    if (payBusy) return;
     var t = SF.getTransactions().find(function (x) { return x.id === id; });
     if (!t) return;
+    if (t.status === 'cancelled') { SF.toast('Transaksi telah dibatalkan', 'warning'); return; }
     var amt = Math.max(0, parseFloat(document.getElementById('pay-amount').value) || 0);
     var method = document.getElementById('pay-method').value;
     if (!amt) { SF.toast('Masukkan jumlah pembayaran', 'error'); return; }
+    payBusy = true;
+    var btn = document.querySelector('.modal-foot .btn-success');
+    if (btn) btn.disabled = true;
     var sisa = SF.txnSisa(t);
     var alloc = Math.min(amt, sisa);
     var res = SF.recordPayment({
@@ -115,11 +123,12 @@
       bookingId: t.bookingId || null,
       note: 'Pembayaran transaksi ' + t.id
     });
-    if (!res.ok) { SF.toast(res.message, 'error'); return; }
+    if (!res.ok) { payBusy = false; if (btn) btn.disabled = false; SF.toast(res.message, 'error'); return; }
     SF.recordCashIncome(amt, method, 'Pembayaran ' + t.id + ' — Kamar ' + t.roomNumber);
     var updated = SF.getTransactions().find(function (x) { return x.id === id; });
     var lunas = updated ? updated.paymentStatus === 'lunas' : false;
     SF.logActivity('Menerima pembayaran ' + SF.fmtIDR(amt) + ' (' + SF.methodLabel(method) + ') untuk ' + t.customerName, 'payment', (SF.currentUser() || {}).name, { room: t.roomNumber, detail: t.id });
+    payBusy = false;
     SF.closeModal();
     SF.toast(lunas ? 'Pembayaran lunas. Terima kasih!' : 'Pembayaran dicatat. Sisa ' + SF.fmtIDR(Math.max(0, (t.totalBilled || 0) - (updated ? updated.amountPaid : 0))) + '.', lunas ? 'success' : 'warning');
     SF.refresh();
@@ -128,7 +137,7 @@
   function render() {
     var txnAll = txns();
     var today = txnAll.filter(function (t) { return SF.isToday(t.createdAt); }).length;
-    var unpaid = txnAll.filter(function (t) { return t.paymentStatus !== 'lunas'; }).length;
+    var unpaid = txnAll.filter(function (t) { return t.status !== 'cancelled' && t.paymentStatus !== 'lunas'; }).length;
     var receivedToday = 0;
     txnAll.forEach(function (t) {
       (t.paidLog || []).forEach(function (p) { if (SF.isToday(p.at)) receivedToday += (Number(p.amount) || 0); });

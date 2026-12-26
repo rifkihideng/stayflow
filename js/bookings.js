@@ -192,7 +192,8 @@
         '<select class="select" id="gp-method">' + SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('') + '</select></div>' +
         '<div class="label">Alokasi per Kamar (isi otomatis, boleh disesuaikan)</div>' + roomRows +
         '<div class="field-static" style="margin-top:12px"><span class="fs-label">Sisa Belum Dialokasikan</span><span class="fs-value" id="gp-left">Rp 0</span></div>' +
-        '<div class="field-static"><span class="fs-label">Kembalian</span><span class="fs-value" id="gp-change">Rp 0</span></div>',
+        '<div class="field-static"><span class="fs-label">Kembalian</span><span class="fs-value" id="gp-change">Rp 0</span></div>' +
+        '<p class="hint mt-16">' + SF.icon('info', 12) + ' Simulasi pembayaran (LocalStorage) — bukan pembayaran terverifikasi bank/payment gateway.</p>',
       footer:
         '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
         '<button class="btn btn-success" id="gp-submit" onclick="submitGroupPayment(\'' + id + '\')">' + SF.icon('check') + ' Simpan Pembayaran</button>'
@@ -227,7 +228,9 @@
     changeEl.textContent = SF.fmtIDR(Math.max(0, amount - sum));
   }
 
+  var gpBusy = false;
   function submitGroupPayment(id) {
+    if (gpBusy) return;
     var amtEl = document.getElementById('gp-amount');
     var amount = Math.round(Math.max(0, parseFloat(amtEl.value) || 0));
     var method = document.getElementById('gp-method').value;
@@ -237,10 +240,14 @@
       var v = Math.round(Math.max(0, parseFloat(el.value) || 0));
       if (v > 0) allocs.push({ txnId: el.getAttribute('data-id'), amount: v });
     });
+    gpBusy = true;
+    var btn = document.querySelector('#gp-submit');
+    if (btn) btn.disabled = true;
     var res = SF.recordPayment({ amount: amount, method: method, allocations: allocs, bookingId: id, note: 'Pembayaran gabungan reservasi' });
-    if (!res.ok) { SF.toast(res.message, 'error'); return; }
+    if (!res.ok) { gpBusy = false; if (btn) btn.disabled = false; SF.toast(res.message, 'error'); return; }
     SF.recordCashIncome(amount, method, 'Pembayaran gabungan ' + id);
     SF.logActivity('Pembayaran gabungan ' + SF.fmtIDR(amount) + ' (' + SF.methodLabel(method) + ') untuk reservasi ' + id, 'payment', (SF.currentUser() || {}).name, { detail: res.payment.id + ' · ' + allocs.length + ' kamar' });
+    gpBusy = false;
     SF.closeModal();
     SF.toast('Pembayaran ' + res.payment.id + ' dialokasikan ke ' + allocs.length + ' kamar', 'success');
     SF.refresh();

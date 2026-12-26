@@ -96,8 +96,8 @@
   function adminStats() {
     var txns = allTxns();
     var lunas = txns.filter(function (t) { return t.paymentStatus === 'lunas'; }).length;
-    var belum = txns.length - lunas;
-    var saldoBelum = txns.reduce(function (s, t) { return s + SF.txnSisa(t); }, 0);
+    var belum = txns.filter(function (t) { return t.status !== 'cancelled' && t.paymentStatus !== 'lunas'; }).length;
+    var saldoBelum = txns.filter(function (t) { return t.status !== 'cancelled'; }).reduce(function (s, t) { return s + SF.txnSisa(t); }, 0);
     var totalRefund = SF.getRefunds().reduce(function (s, r) { return s + (Number(r.amount) || 0); }, 0);
     var netBulan = receivedIn(isThisMonth) - SF.getRefunds().reduce(function (s, r) { return isThisMonth(r.at) ? s + (Number(r.amount) || 0) : s; }, 0);
     var aktif = txns.filter(function (t) { return t.status === 'active'; }).length;
@@ -146,7 +146,7 @@
 
   function staffActivity() {
     var list = SF.getActivity().filter(function (a) {
-      return a.staff && (a.type === 'checkin' || a.type === 'checkout' || a.type === 'room');
+      return a.staff && ['checkin', 'checkout', 'room', 'cleaning', 'payment', 'shift', 'booking'].indexOf(a.type) !== -1;
     }).slice(0, 8);
     var items = list.length ? list.map(function (a) {
       return '<div class="activity-item"><span class="activity-dot" style="background:' + (a.type === 'checkin' ? 'var(--green)' : a.type === 'checkout' ? 'var(--primary)' : 'var(--muted)') + '"></span>' +
@@ -415,6 +415,7 @@
       '<div class="muted small">' + (SF.isAdmin() ? 'Pendapatan, transaksi, dan laporan otomatis' : 'Riwayat transaksi yang Anda layani') + '</div></div>' +
     '</div>' +
     staffNotice +
+    (SF.isAdmin() ? '<div class="warning-box mb-16" style="max-width:760px">' + SF.icon('info') + '<div>Data keuangan ini berasal dari <strong>simulasi pembayaran (LocalStorage)</strong> — bukan laporan terverifikasi bank/payment gateway. Struktur siap dihubungkan ke gateway sungguhan.</div></div>' : '') +
     (SF.isAdmin() ? adminStats() : '') +
     (SF.isAdmin() ? '<div class="grid grid-sidebar section-gap">' + methodBreakdown() + staffActivity() + '</div>' : '') +
     (SF.isAdmin() ? '<div class="grid grid-2 section-gap">' + staffRecapCard() + shiftRecapCard() + '</div>' : '') +
