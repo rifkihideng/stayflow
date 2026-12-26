@@ -16,6 +16,8 @@
     segments: 'stayflow_segments',
     marketingTemplates: 'stayflow_marketing_templates',
     activity: 'stayflow_activity',
+    transactions: 'stayflow_transactions',
+    users: 'stayflow_users',
     session: 'stayflow_session',
     seeded: 'stayflow_seeded_v2'
   };
@@ -79,7 +81,10 @@
     palette: '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.81 1.42-1.72-.2-.78.41-1.53 1.22-1.53H16c3.31 0 6-2.69 6-6 0-5.44-4.06-10.75-10-10z"/>',
     info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
     tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
-    send2: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>'
+    send2: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
+    card: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
+    printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    banknote: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>'
   };
 
   function icon(name, size) {
@@ -143,6 +148,10 @@
       contactEmail: 'halo@stayflow.id',
       contactAddress: 'Jl. Merdeka No. 10, Jakarta Pusat',
       aiRate: 500,
+      roomRates: {
+        Standard: 20000, Deluxe: 30000, Suite: 50000,
+        Family: 25000, Executive: 40000, Budget: 15000
+      },
       waTemplates: [
         { id: 'wt1', name: 'Balasan Umum', content: 'Halo! Terima kasih sudah menghubungi {{1}}. Tim kami akan segera membalas pesan Anda.' },
         { id: 'wt2', name: 'Info Harga', content: 'Untuk informasi harga lengkap, silakan kunjungi situs kami atau balas dengan kata "katalog".' }
@@ -280,6 +289,110 @@
   function getActivity() { return read(KEYS.activity, []); }
   function setActivity(a) { write(KEYS.activity, a); }
 
+  /* ---------- Transaksi ---------- */
+  var PAYMENT_METHODS = [
+    { id: 'tunai', label: 'Tunai' },
+    { id: 'qris', label: 'QRIS' },
+    { id: 'transfer', label: 'Transfer Bank' },
+    { id: 'ewallet', label: 'E-Wallet' }
+  ];
+  var PAYMENT_STATUS = {
+    lunas: { label: 'Lunas', cls: 'badge-green' },
+    belum_dibayar: { label: 'Belum Dibayar', cls: 'badge-red' }
+  };
+
+  function getTransactions() { return read(KEYS.transactions, []); }
+  function setTransactions(t) { write(KEYS.transactions, t); }
+
+  function methodLabel(id) {
+    var m = PAYMENT_METHODS.find(function (x) { return x.id === id; });
+    return m ? m.label : (id || '-');
+  }
+
+  function getRoomRate(room) {
+    if (room && room.ratePerHour) return Number(room.ratePerHour);
+    var rates = (getSettings().roomRates) || {};
+    var rate = room ? rates[room.type] : 0;
+    return Number(rate) || 0;
+  }
+
+  function genTxnId() {
+    var d = new Date();
+    var ymd = pad(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
+    var list = getTransactions();
+    var n = list.filter(function (t) { return (t.id || '').indexOf('TRX-' + ymd) === 0; }).length + 1;
+    return 'TRX-' + ymd + '-' + ('00' + n).slice(-3);
+  }
+
+  /* Migrasi: bangun transaksi dari data kamar yang sudah ada
+     (sekali saja, agar transaksi aktif & riwayat tidak hilang) */
+  function ensureTransactions() {
+    if (localStorage.getItem(KEYS.transactions) !== null) return;
+    var txns = [];
+    var links = [];
+    var methods = ['tunai', 'qris', 'transfer', 'ewallet'];
+    var mi = 0;
+    function txnIdFor(ts) {
+      var d = new Date(ts);
+      var ymd = pad(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
+      var n = txns.filter(function (t) { return (t.id || '').indexOf('TRX-' + ymd) === 0; }).length + 1;
+      return 'TRX-' + ymd + '-' + ('00' + n).slice(-3);
+    }
+    getRooms().forEach(function (r) {
+      var rate = getRoomRate(r);
+      if (r.status === 'occupied' && r.checkInAt) {
+        var dur = Math.max(1, Math.ceil((Date.now() - r.checkInAt) / 3600000));
+        var txn = {
+          id: txnIdFor(r.checkInAt), roomId: r.id, roomNumber: r.number,
+          customerName: r.customer || '-', customerPhone: '-',
+          staffName: 'Admin StayFlow',
+          createdAt: r.checkInAt, checkInAt: r.checkInAt,
+          estimatedCheckOutAt: r.checkInAt + dur * 3600000,
+          checkOutAt: null, durationHours: dur, actualHours: null,
+          pricePerHour: rate, extraFees: 0, discount: 0,
+          totalBilled: Math.round(dur * rate), amountPaid: 0,
+          paymentMethod: 'tunai', paymentStatus: 'belum_dibayar',
+          status: 'active', paidAtCheckIn: false, paidLog: []
+        };
+        txns.push(txn);
+        links.push({ roomId: r.id, txnId: txn.id });
+      }
+      (r.history || []).forEach(function (h) {
+        if (!h.checkOutAt) return;
+        var durH = Math.max(0.5, Math.round(((h.checkOutAt - h.checkInAt) / 3600000) * 100) / 100);
+        var total = Math.round(durH * rate);
+        var method = methods[mi % methods.length]; mi++;
+        txns.push({
+          id: txnIdFor(h.checkInAt), roomId: r.id, roomNumber: r.number,
+          customerName: h.customer, customerPhone: '-',
+          staffName: 'Admin StayFlow',
+          createdAt: h.checkInAt, checkInAt: h.checkInAt,
+          estimatedCheckOutAt: h.checkOutAt,
+          checkOutAt: h.checkOutAt, durationHours: durH, actualHours: durH,
+          pricePerHour: rate, extraFees: 0, discount: 0,
+          totalBilled: total, amountPaid: total,
+          paymentMethod: method, paymentStatus: 'lunas',
+          status: 'completed', paidAtCheckIn: true,
+          paidLog: [{ amount: total, at: h.checkOutAt, method: method }]
+        });
+      });
+    });
+    setTransactions(txns);
+    if (links.length) {
+      setRooms(getRooms().map(function (r) {
+        var link = links.find(function (l) { return l.roomId === r.id; });
+        return link ? Object.assign({}, r, { transactionId: link.txnId }) : r;
+      }));
+    }
+  }
+
+  /* ---------- Staff (akun tambahan, admin mengelola) ---------- */
+  function defaultUsers() {
+    return [{ name: 'Staff Operasional', email: 'staff@stayflow.id', pass: 'staff123', role: 'staff' }];
+  }
+  function getUsers() { return read(KEYS.users, defaultUsers()); }
+  function setUsers(u) { write(KEYS.users, u); }
+
   /* ---------- Derived AI stats ---------- */
   function getAIChatCount() {
     var count = 0;
@@ -301,9 +414,9 @@
   }
 
   /* ---------- Activity log ---------- */
-  function logActivity(text, type) {
+  function logActivity(text, type, staffName) {
     var list = getActivity();
-    list.unshift({ id: uid('ac'), time: Date.now(), text: text, type: type || 'info' });
+    list.unshift({ id: uid('ac'), time: Date.now(), text: text, type: type || 'info', staff: staffName || null });
     if (list.length > 100) list = list.slice(0, 100);
     setActivity(list);
   }
@@ -549,10 +662,7 @@
   }
 
   /* ---------- Auth (simulasi, LocalStorage) ---------- */
-  var USERS = {
-    'admin@stayflow.id': { name: 'Admin StayFlow', role: 'admin', pass: 'admin123' },
-    'staff@stayflow.id': { name: 'Staff Operasional', role: 'staff', pass: 'staff123' }
-  };
+  var ADMIN_ACCOUNT = { name: 'Admin StayFlow', role: 'admin', pass: 'admin123' };
 
   function getSession() { return read(KEYS.session, null); }
   function currentUser() { return getSession(); }
@@ -562,11 +672,16 @@
   }
 
   function login(email, pass) {
-    var u = USERS[email];
+    if (email === 'admin@stayflow.id') {
+      if (ADMIN_ACCOUNT.pass !== pass) return { ok: false, message: 'Password salah. Coba lagi.' };
+      store.set(KEYS.session, { email: email, name: ADMIN_ACCOUNT.name, role: 'admin' });
+      return { ok: true, user: ADMIN_ACCOUNT };
+    }
+    var u = getUsers().find(function (x) { return x.email === email; });
     if (!u) return { ok: false, message: 'Email tidak terdaftar. Gunakan salah satu akun demo di bawah.' };
     if (u.pass !== pass) return { ok: false, message: 'Password salah. Coba lagi.' };
-    store.set(KEYS.session, { email: email, name: u.name, role: u.role });
-    return { ok: true, user: u };
+    store.set(KEYS.session, { email: u.email, name: u.name, role: u.role || 'staff' });
+    return { ok: true, user: { name: u.name, role: u.role || 'staff' } };
   }
 
   function logout() {
@@ -630,6 +745,7 @@
   /* ---------- Init ---------- */
   function init() {
     ensureSeed();
+    ensureTransactions();
     applyTheme();
 
     // Icons
@@ -713,6 +829,15 @@
     getAICost: getAICost,
     isAdmin: isAdmin,
     currentUser: currentUser,
+    getTransactions: getTransactions,
+    setTransactions: setTransactions,
+    getUsers: getUsers,
+    setUsers: setUsers,
+    getRoomRate: getRoomRate,
+    genTxnId: genTxnId,
+    methodLabel: methodLabel,
+    PAYMENT_METHODS: PAYMENT_METHODS,
+    PAYMENT_STATUS: PAYMENT_STATUS,
     seedData: seedData,
     defaultSettings: defaultSettings,
     init: init

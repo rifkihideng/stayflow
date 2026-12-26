@@ -84,7 +84,7 @@
     return list.map(function (a) {
       return '<div class="activity-item">' +
         '<span class="activity-dot" style="background:' + (colors[a.type] || 'var(--muted)') + '"></span>' +
-        '<div><div class="activity-text">' + SF.esc(a.text) + '</div><div class="activity-time">' + SF.timeAgo(a.time) + '</div></div>' +
+        '<div><div class="activity-text">' + SF.esc(a.text) + '</div><div class="activity-time">' + SF.timeAgo(a.time) + (a.staff ? ' · ' + SF.esc(a.staff) : '') + '</div></div>' +
       '</div>';
     }).join('');
   }

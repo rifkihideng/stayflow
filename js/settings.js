@@ -189,6 +189,100 @@
     '</div>';
   }
 
+  function ratesCard(s) {
+    var rates = s.roomRates || {};
+    var types = {};
+    Object.keys(rates).forEach(function (t) { types[t] = true; });
+    SF.getRooms().forEach(function (r) { types[r.type] = true; });
+    var rows = Object.keys(types).sort().map(function (t) {
+      return '<div class="settings-row">' +
+        '<div><div class="settings-row-title">Tipe ' + SF.esc(t) + '</div>' +
+        '<div class="settings-row-desc">Harga dasar per jam untuk kamar tipe ini</div></div>' +
+        '<input class="input rate-input" data-type="' + SF.esc(t) + '" type="number" min="0" step="1000" value="' + (Number(rates[t]) || 0) + '" style="width:150px" />' +
+      '</div>';
+    }).join('');
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Tarif Kamar per Jam</div><div class="card-sub">Harga dasar kamar mengikuti tarif di sini</div></div>' +
+      '<button class="btn btn-primary btn-sm" onclick="saveRoomRates()">' + SF.icon('check', 14) + ' Simpan Tarif</button></div>' +
+      '<div class="card-body" style="padding:8px 20px">' + rows +
+      '<p class="hint mt-16">' + SF.icon('info', 12) + ' Tarif khusus per kamar bisa diatur lewat tombol Edit pada kartu kamar.</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function saveRoomRates() {
+    var s = SF.getSettings();
+    s.roomRates = s.roomRates || {};
+    document.querySelectorAll('.rate-input').forEach(function (el) {
+      s.roomRates[el.getAttribute('data-type')] = Math.max(0, parseFloat(el.value) || 0);
+    });
+    SF.setSettings(s);
+    SF.toast('Tarif kamar berhasil disimpan', 'success');
+    SF.logActivity('Tarif kamar diperbarui oleh ' + ((SF.currentUser() || {}).name || 'Admin'), 'info');
+  }
+
+  function usersCard() {
+    var users = SF.getUsers();
+    var rows = users.length ? users.map(function (u) {
+      return '<div class="settings-row">' +
+        '<div><div class="settings-row-title">' + SF.esc(u.name) + '</div>' +
+        '<div class="settings-row-desc">' + SF.esc(u.email) + '</div></div>' +
+        '<div class="flex"><span class="badge badge-gray">Staff</span>' +
+        '<button class="btn btn-danger-soft btn-sm" onclick="deleteStaff(\'' + SF.esc(u.email) + '\')">' + SF.icon('trash', 14) + '</button></div>' +
+      '</div>';
+    }).join('') : '<div class="empty"><div class="empty-icon">' + SF.icon('users') + '</div><div class="empty-title">Belum ada staff</div></div>';
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Manajemen Staff</div><div class="card-sub">Akun staff untuk operasional front desk</div></div>' +
+      '<button class="btn btn-primary btn-sm" onclick="openStaffModal()">' + SF.icon('plus', 14) + ' Tambah Staff</button></div>' +
+      '<div class="card-body" style="padding:8px 20px">' + rows +
+      '<p class="hint mt-16">' + SF.icon('info', 12) + ' Staff hanya bisa check-in/out, input pembayaran, dan mencetak struk — tanpa akses tarif &amp; laporan keuangan.</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function openStaffModal() {
+    SF.openModal({
+      title: 'Tambah Staff Baru',
+      body:
+        '<div class="field"><label class="label">Nama Staff <span class="req">*</span></label>' +
+        '<input class="input" id="staff-name" placeholder="Contoh: Rina Front Desk" /></div>' +
+        '<div class="field"><label class="label">Email Login <span class="req">*</span></label>' +
+        '<input class="input" id="staff-email" placeholder="Contoh: rina@stayflow.id" /></div>' +
+        '<div class="field"><label class="label">Password <span class="req">*</span></label>' +
+        '<input class="input" id="staff-pass" type="text" placeholder="Minimal 6 karakter" /></div>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitStaff()">' + SF.icon('plus') + ' Simpan Staff</button>'
+    });
+  }
+
+  function submitStaff() {
+    var name = (document.getElementById('staff-name').value || '').trim();
+    var email = (document.getElementById('staff-email').value || '').trim().toLowerCase();
+    var pass = (document.getElementById('staff-pass').value || '').trim();
+    if (!name) { SF.toast('Nama staff wajib diisi', 'error'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { SF.toast('Format email tidak valid', 'error'); return; }
+    if (pass.length < 6) { SF.toast('Password minimal 6 karakter', 'error'); return; }
+    var users = SF.getUsers();
+    if (users.some(function (u) { return u.email === email; }) || email === 'admin@stayflow.id') {
+      SF.toast('Email sudah terdaftar', 'error'); return;
+    }
+    users.push({ name: name, email: email, pass: pass, role: 'staff' });
+    SF.setUsers(users);
+    SF.closeModal();
+    SF.toast('Staff "' + name + '" ditambahkan', 'success');
+    SF.logActivity('Staff baru ditambahkan: ' + name, 'info', (SF.currentUser() || {}).name);
+    SF.refresh();
+  }
+
+  function deleteStaff(email) {
+    SF.confirmDialog('Hapus akun staff ' + email + '?', function () {
+      SF.setUsers(SF.getUsers().filter(function (u) { return u.email !== email; }));
+      SF.toast('Akun staff dihapus', 'success');
+      SF.refresh();
+    });
+  }
+
   function dangerCard() {
     return '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Data &amp; Reset</div><div class="card-sub">Kelola data demo aplikasi</div></div></div>' +
@@ -209,6 +303,7 @@
     '</div>' +
     '<div class="grid grid-2">' + profileCard(s) + aiRateCard(s) + '</div>' +
     '<div class="grid grid-2 section-gap">' + notificationsCard(s) + appearanceCard(s) + '</div>' +
+    '<div class="grid grid-2 section-gap">' + ratesCard(s) + usersCard() + '</div>' +
     '<div class="section-gap">' + waTemplatesCard(s) + '</div>' +
     '<div class="section-gap">' + dangerCard() + '</div>';
   }
@@ -227,4 +322,8 @@
   window.submitWaTemplate = submitWaTemplate;
   window.deleteWaTemplate = deleteWaTemplate;
   window.resetDemo = resetDemo;
+  window.saveRoomRates = saveRoomRates;
+  window.openStaffModal = openStaffModal;
+  window.submitStaff = submitStaff;
+  window.deleteStaff = deleteStaff;
 })();
