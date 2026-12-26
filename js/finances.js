@@ -97,15 +97,23 @@
     var txns = allTxns();
     var lunas = txns.filter(function (t) { return t.paymentStatus === 'lunas'; }).length;
     var belum = txns.length - lunas;
+    var saldoBelum = txns.reduce(function (s, t) { return s + SF.txnSisa(t); }, 0);
+    var totalRefund = SF.getRefunds().reduce(function (s, r) { return s + (Number(r.amount) || 0); }, 0);
+    var netBulan = receivedIn(isThisMonth) - SF.getRefunds().reduce(function (s, r) { return isThisMonth(r.at) ? s + (Number(r.amount) || 0) : s; }, 0);
+    var aktif = txns.filter(function (t) { return t.status === 'active'; }).length;
     return '<div class="grid grid-4">' +
       statCard('banknote', 'green', SF.fmtIDR(receivedIn(isToday)), 'Pendapatan Hari Ini', 'Omzet tagihan: ' + SF.fmtIDR(billedIn(isToday))) +
       statCard('banknote', 'green', SF.fmtIDR(receivedIn(isThisWeek)), 'Pendapatan Minggu Ini', 'Kas diterima 7 hari terakhir') +
       statCard('banknote', 'green', SF.fmtIDR(receivedIn(isThisMonth)), 'Pendapatan Bulan Ini', 'Kas diterima bulan berjalan') +
-      statCard('file', 'blue', txns.length, 'Total Transaksi', 'Aktif: ' + txns.filter(function (t) { return t.status === 'active'; }).length) +
+      statCard('banknote', 'purple', SF.fmtIDR(netBulan), 'Pendapatan Bersih', 'Diterima − refund (bulan ini)') +
+      statCard('file', 'blue', txns.length, 'Total Transaksi', 'Aktif: ' + aktif) +
       statCard('checkCircle', 'green', lunas, 'Transaksi Lunas', 'Sudah dibayar penuh') +
       statCard('alert', 'red', belum, 'Belum Dibayar', 'Tunggakan berjalan') +
+      statCard('alert', 'red', SF.fmtIDR(saldoBelum), 'Saldo Belum Dibayar', 'Total sisa tagihan') +
+      statCard('banknote', 'amber', SF.fmtIDR(totalRefund), 'Total Refund', 'Seluruh pengembalian dana') +
       statCard('clock', 'amber', SF.fmtIDR(extraIn(isThisMonth)), 'Biaya Overtime', 'Bulan ini') +
       statCard('tag', 'purple', SF.fmtIDR(discountIn(isThisMonth)), 'Diskon Diberikan', 'Bulan ini') +
+      statCard('bed', 'cyan', aktif, 'Transaksi Aktif', 'Sedang menginap') +
     '</div>';
   }
 
@@ -317,13 +325,11 @@
   function bookingRecapCard() {
     var list = SF.getBookings();
     var totals = list.reduce(function (a, b) {
-      var s = SF.bookingTxns(b.id).reduce(function (m, t) {
-        m.billed += (Number(t.totalBilled) || 0);
-        m.paid += (Number(t.amountPaid) || 0);
-        m.rooms += 1;
-        return m;
-      }, { billed: 0, paid: 0, rooms: 0 });
-      a.billed += s.billed; a.paid += s.paid; a.rooms += s.rooms;
+      SF.bookingTxns(b.id).filter(function (t) { return t.status !== 'cancelled'; }).forEach(function (t) {
+        a.billed += (Number(t.totalBilled) || 0);
+        a.paid += (Number(t.amountPaid) || 0);
+        a.rooms += 1;
+      });
       return a;
     }, { billed: 0, paid: 0, rooms: 0 });
     var groupPay = SF.getPayments().filter(function (p) { return p.allocations && p.allocations.length > 1; }).length;

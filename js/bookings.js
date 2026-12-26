@@ -22,8 +22,9 @@
 
   function bookingStats(b) {
     var txns = SF.bookingTxns(b.id);
-    var billed = txns.reduce(function (s, t) { return s + (Number(t.totalBilled) || 0); }, 0);
-    var paid = txns.reduce(function (s, t) { return s + (Number(t.amountPaid) || 0); }, 0);
+    var activeTxns = txns.filter(function (t) { return t.status !== 'cancelled'; });
+    var billed = activeTxns.reduce(function (s, t) { return s + (Number(t.totalBilled) || 0); }, 0);
+    var paid = activeTxns.reduce(function (s, t) { return s + (Number(t.amountPaid) || 0); }, 0);
     var refunded = txns.reduce(function (s, t) { return s + SF.txnRefunded(t.id); }, 0);
     return { rooms: txns.length, billed: billed, paid: paid, refunded: refunded, sisa: billed - paid, activeRooms: txns.filter(function (t) { return t.status === 'active'; }).length };
   }
