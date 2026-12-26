@@ -102,7 +102,9 @@
     if (!shift) return;
     var sum = SF.shiftSummary(shift);
     var staffName = shift.staffName;
-    var ci = SF.getTransactions().filter(function (t) { return t.staffName === staffName && t.createdAt >= shift.openedAt && t.status === 'active' || (t.staffName === staffName && t.checkInAt >= shift.openedAt); }).length;
+    var ci = SF.getTransactions().filter(function (t) {
+      return t.staffName === staffName && t.checkInAt >= shift.openedAt && t.status !== 'cancelled';
+    }).length;
     var co = SF.getTransactions().filter(function (t) { return t.staffName === staffName && t.checkOutAt && t.checkOutAt >= shift.openedAt; }).length;
     var txnCount = SF.getTransactions().filter(function (t) { return t.staffName === staffName && t.createdAt >= shift.openedAt; }).length;
 
