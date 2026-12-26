@@ -754,6 +754,11 @@ body.dark .warning-box { border-color: #6b5314; color: #e7c36a; }
 .hk-item:hover { background: var(--surface-2); }
 .hk-item input { width: 16px; height: 16px; accent-color: var(--green); }
 
+/* ---------- Reservasi Grup ---------- */
+.gr-room { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 8px; background: var(--surface); }
+.gr-room:has(.gr-check:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.gr-detail { margin-top: 4px; }
+
 /* ---------- Login Screen ---------- */
 .login-screen {
   position: fixed; inset: 0; z-index: 200;

@@ -34,6 +34,17 @@ Staff memulai shift dengan saldo awal; pemasukan (Tunai/QRIS/Transfer/E-wallet) 
 ### Notifikasi & Aktivitas
 Ikon lonceng menampilkan notifikasi operasional otomatis (check-out mendekati/terlambat, antrean housekeeping, tagihan belum lunas, maintenance, laporan shift). Semua aktivitas staff tercatat di log (staff, jenis, data, waktu, nomor kamar) dan tidak dapat dihapus oleh Staff.
 
+## Reservasi Grup (Multi-Room Booking)
+
+Satu **Booking ID** (`RSV-YYYYMMDD-XXX`) dapat memuat beberapa kamar, tiap kamar punya **ID transaksi sendiri** (`TRX-...`), penghuni, durasi, harga, estimasi & check-out aktual masing-masing.
+
+- **Pemilihan banyak kamar** di form *Reservasi Grup* (hanya kamar tersedia), dengan penghuni, durasi, harga, dan estimasi check-out per kamar — total dihitung otomatis.
+- **Pembayaran gabungan**: satu pembayaran (ID unik `PAY-YYYYMMDD-XXX`) dapat dialokasikan ke beberapa transaksi kamar. Validasi anti ganda: total alokasi ≤ nominal, alokasi per kamar ≤ sisa tagihan, dan pembayaran yang sama tidak bisa diproses dua kali. Pendapatan Owner dihitung dari alokasi sehingga **tidak dobel**.
+- **Check-out terpisah**: setiap kamar check-out sendiri-sendiri; overtime hanya menambah tagihan kamar yang terlambat.
+- **Pembatalan per kamar** tidak membatalkan seluruh reservasi; refund tercatat dengan nominal, alasan, waktu & staff.
+- Owner melihat ringkasan reservasi (jumlah, kamar dipesan, tagihan, diterima, refund, pembayaran gabungan, sisa) dan dapat membuka detail Booking ID untuk seluruh transaksi, pembayaran, dan refund di dalamnya.
+- Buku besar: `stayflow_bookings`, `stayflow_payments` (alokasi ke banyak transaksi), `stayflow_refunds` — tagihan, pembayaran, dan refund selalu dipisah.
+
 ## Transaksi & Keuangan
 
 Check-in otomatis membuat catatan transaksi (ID otomatis `TRX-YYYYMMDD-XXX`) yang terhubung ke kamar & pelanggan. Check-out **memperbarui transaksi yang sama** (tidak membuat duplikat) dengan: durasi aktual, biaya overtime (kelebihan dari estimasi), total tagihan akhir, dan pelunasan.

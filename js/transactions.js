@@ -56,6 +56,7 @@
         '<td class="mono text-right" style="color:' + (remaining > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:700">' + SF.fmtIDR(remaining) + '</td>' +
         '<td><span class="badge badge-gray">' + SF.esc(SF.methodLabel(t.paymentMethod)) + '</span></td>' +
         '<td><span class="badge ' + status.cls + '"><span class="dot"></span>' + status.label + '</span>' +
+        (t.bookingId ? '<span class="badge badge-cyan" style="margin-left:4px">' + SF.icon('users', 11) + ' Grup</span>' : '') +
         (t.status === 'active' ? '<div class="cell-sub">sedang menginap</div>' : '') + '</td>' +
         '<td><div class="cell-actions">' + actions + '</div></td>' +
       '</tr>';
@@ -106,22 +107,21 @@
     var amt = Math.max(0, parseFloat(document.getElementById('pay-amount').value) || 0);
     var method = document.getElementById('pay-method').value;
     if (!amt) { SF.toast('Masukkan jumlah pembayaran', 'error'); return; }
-    var paid = (t.amountPaid || 0) + amt;
-    var lunas = paid >= (Number(t.totalBilled) || 0);
-    var staff = (SF.currentUser() || {}).name || 'Staff';
-    SF.setTransactions(SF.getTransactions().map(function (x) {
-      if (x.id !== id) return x;
-      return Object.assign({}, x, {
-        amountPaid: paid,
-        paymentStatus: lunas ? 'lunas' : 'belum_dibayar',
-        paymentMethod: method,
-        paidLog: (x.paidLog || []).concat([{ amount: amt, at: Date.now(), method: method }])
-      });
-    }));
+    var sisa = SF.txnSisa(t);
+    var alloc = Math.min(amt, sisa);
+    var res = SF.recordPayment({
+      amount: amt, method: method,
+      allocations: alloc > 0 ? [{ txnId: t.id, amount: alloc }] : [],
+      bookingId: t.bookingId || null,
+      note: 'Pembayaran transaksi ' + t.id
+    });
+    if (!res.ok) { SF.toast(res.message, 'error'); return; }
     SF.recordCashIncome(amt, method, 'Pembayaran ' + t.id + ' — Kamar ' + t.roomNumber);
-    SF.logActivity('Menerima pembayaran ' + SF.fmtIDR(amt) + ' (' + SF.methodLabel(method) + ') untuk ' + t.customerName, 'payment', staff, { room: t.roomNumber, detail: t.id });
+    var updated = SF.getTransactions().find(function (x) { return x.id === id; });
+    var lunas = updated ? updated.paymentStatus === 'lunas' : false;
+    SF.logActivity('Menerima pembayaran ' + SF.fmtIDR(amt) + ' (' + SF.methodLabel(method) + ') untuk ' + t.customerName, 'payment', (SF.currentUser() || {}).name, { room: t.roomNumber, detail: t.id });
     SF.closeModal();
-    SF.toast(lunas ? 'Pembayaran lunas. Terima kasih!' : 'Pembayaran dicatat. Sisa ' + SF.fmtIDR(Math.max(0, (t.totalBilled || 0) - paid)) + '.', lunas ? 'success' : 'warning');
+    SF.toast(lunas ? 'Pembayaran lunas. Terima kasih!' : 'Pembayaran dicatat. Sisa ' + SF.fmtIDR(Math.max(0, (t.totalBilled || 0) - (updated ? updated.amountPaid : 0))) + '.', lunas ? 'success' : 'warning');
     SF.refresh();
   }
 

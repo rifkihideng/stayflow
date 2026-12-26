@@ -177,12 +177,13 @@
       checkOutAt: null, durationHours: dur, actualHours: null,
       pricePerHour: rate, extraFees: 0, discount: discount,
       totalBilled: total,
-      amountPaid: paidNow ? total : 0,
+      amountPaid: 0,
       paymentMethod: method,
-      paymentStatus: paidNow ? 'lunas' : 'belum_dibayar',
+      paymentStatus: 'belum_dibayar',
       status: 'active', paidAtCheckIn: paidNow,
+      bookingId: null,
       note: note,
-      paidLog: paidNow ? [{ amount: total, at: now, method: method }] : []
+      paidLog: []
     };
     var txns = SF.getTransactions();
     txns.push(txn);
@@ -195,10 +196,18 @@
       r.checkOutAt = null;
       r.transactionId = txn.id;
     });
+    if (paidNow) {
+      var payRes = SF.recordPayment({
+        amount: total, method: method,
+        allocations: [{ txnId: txn.id, amount: total }],
+        bookingId: null, note: 'Pembayaran check-in'
+      });
+      if (!payRes.ok) { SF.toast(payRes.message, 'error'); SF.refresh(); return; }
+      SF.recordCashIncome(total, method, 'Check-in ' + name + ' — Kamar ' + room.number);
+    }
     SF.logActivity('Check-in kamar ' + room.number + ' — ' + name + ' (' + SF.fmtIDR(total) + ')', 'checkin', txn.staffName, { room: room.number, detail: 'Durasi ' + dur + ' jam · ' + SF.methodLabel(method) + ' · ' + (paidNow ? 'Lunas' : 'Belum dibayar') });
     SF.closeModal();
     SF.toast('Check-in berhasil. Transaksi ' + txn.id + ' tercatat.', 'success');
-    if (paidNow) SF.recordCashIncome(total, method, 'Check-in ' + name + ' — Kamar ' + room.number);
     SF.refresh();
     SF.updateBadges();
   }
@@ -206,6 +215,194 @@
   function roomNumber(id) {
     var room = SF.getRooms().find(function (r) { return r.id === id; });
     return room ? room.number : '';
+  }
+
+  /* ---------- Reservasi Grup (multi kamar) ---------- */
+  function openGroupCheckIn() {
+    var available = SF.getRooms().filter(function (r) { return r.status === 'available'; });
+    if (!available.length) { SF.toast('Tidak ada kamar tersedia saat ini', 'warning'); return; }
+    var roomsHtml = available.map(function (r) {
+      var rate = SF.getRoomRate(r);
+      return '<div class="gr-room" data-id="' + r.id + '" data-rate="' + rate + '">' +
+        '<label class="hk-item" style="margin-bottom:0"><input type="checkbox" class="gr-check" data-id="' + r.id + '" />' +
+        '<span><strong>Kamar ' + SF.esc(r.number) + '</strong> · ' + SF.esc(r.type) + ' · ' + SF.fmtIDR(rate) + '/jam</span></label>' +
+        '<div class="gr-detail" hidden>' +
+          '<div class="form-row" style="margin-top:10px">' +
+            '<div class="field"><label class="label">Penghuni</label><input class="input gr-occupant" placeholder="Nama penghuni" /></div>' +
+            '<div class="field"><label class="label">Durasi (jam)</label><input class="input gr-duration" type="number" min="1" max="720" step="0.5" value="1" /></div>' +
+          '</div>' +
+          '<div class="small muted" style="margin-top:2px">Estimasi check-out: <span class="gr-est">-</span> · Subtotal: <strong class="gr-sub">Rp 0</strong></div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    SF.openModal({
+      title: 'Reservasi Grup — Multi Kamar',
+      large: true,
+      body:
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Pelanggan Utama <span class="req">*</span></label>' +
+          '<input class="input" id="gci-name" placeholder="Contoh: Andi" /></div>' +
+          '<div class="field"><label class="label">No. WhatsApp <span class="req">*</span></label>' +
+          '<input class="input" id="gci-phone" placeholder="Contoh: 081234567890" /></div>' +
+        '</div>' +
+        '<div class="field"><label class="label">Catatan (opsional)</label>' +
+        '<input class="input" id="gci-note" placeholder="Catatan reservasi grup" /></div>' +
+        '<div class="label" style="margin-top:6px">Pilih Kamar (hanya kamar tersedia)</div>' +
+        '<div style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px">' + roomsHtml + '</div>' +
+        '<div class="field-static" style="margin-top:14px"><span class="fs-label">Total Seluruh Kamar</span><span class="fs-value" id="gci-total" style="color:var(--primary)">Rp 0</span></div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Metode Pembayaran</label>' +
+          '<select class="select" id="gci-method">' + SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('') + '</select></div>' +
+          '<div class="field"><label class="label">Status Pembayaran</label>' +
+          '<select class="select" id="gci-status">' +
+            '<option value="belum_dibayar">Belum Dibayar</option>' +
+            '<option value="lunas">Lunas — bayar semua sekaligus</option>' +
+          '</select></div>' +
+        '</div>' +
+        '<p class="hint">' + SF.icon('info', 12) + ' Setiap kamar punya durasi, harga, dan estimasi check-out sendiri. Pembayaran lunas di awal dicatat sebagai satu pembayaran yang dialokasikan ke semua kamar.</p>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitGroupCheckIn()">' + SF.icon('login') + ' Buat Reservasi & Check-in</button>'
+    });
+    bindGroupEvents();
+  }
+
+  function bindGroupEvents() {
+    document.querySelectorAll('.gr-check').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var wrap = cb.closest('.gr-room');
+        var detail = wrap.querySelector('.gr-detail');
+        detail.hidden = !cb.checked;
+        if (cb.checked) {
+          var occupant = wrap.querySelector('.gr-occupant');
+          if (occupant && !occupant.value) {
+            occupant.value = (document.getElementById('gci-name').value || '').trim();
+          }
+        }
+        recalcGroup();
+      });
+    });
+    document.querySelectorAll('.gr-duration, .gr-occupant').forEach(function (el) {
+      el.addEventListener('input', recalcGroup);
+    });
+    var nameEl = document.getElementById('gci-name');
+    if (nameEl) nameEl.addEventListener('input', function () {
+      document.querySelectorAll('.gr-room').forEach(function (wrap) {
+        var cb = wrap.querySelector('.gr-check');
+        var occ = wrap.querySelector('.gr-occupant');
+        if (cb.checked && occ) {
+          var parts = (occ.value || '').split(' ');
+          // hanya isi otomatis bila masih kosong atau sama dengan nama utama sebelumnya
+          if (!occ.value || occ.value === occ.getAttribute('data-prev')) occ.value = nameEl.value;
+          occ.setAttribute('data-prev', nameEl.value);
+        }
+      });
+    });
+  }
+
+  function recalcGroup() {
+    var grand = 0;
+    var count = 0;
+    document.querySelectorAll('.gr-room').forEach(function (wrap) {
+      var cb = wrap.querySelector('.gr-check');
+      if (!cb || !cb.checked) return;
+      count++;
+      var rate = Number(wrap.getAttribute('data-rate')) || 0;
+      var dur = parseFloat(wrap.querySelector('.gr-duration').value) || 0;
+      var sub = Math.round(dur * rate);
+      wrap.querySelector('.gr-sub').textContent = SF.fmtIDR(sub);
+      var est = wrap.querySelector('.gr-est');
+      if (est) est.textContent = dur > 0 ? SF.fmtDateTime(Date.now() + dur * 3600000) : '-';
+      grand += sub;
+    });
+    var totalEl = document.getElementById('gci-total');
+    if (totalEl) totalEl.textContent = SF.fmtIDR(grand) + (count ? ' (' + count + ' kamar)' : '');
+  }
+
+  function submitGroupCheckIn() {
+    var name = (document.getElementById('gci-name').value || '').trim();
+    var phone = (document.getElementById('gci-phone').value || '').trim();
+    var note = (document.getElementById('gci-note').value || '').trim();
+    var method = document.getElementById('gci-method').value;
+    var paidNow = document.getElementById('gci-status').value === 'lunas';
+    if (!name) { SF.toast('Nama pelanggan utama wajib diisi', 'error'); return; }
+    if (!/^[0-9+\-\s]{9,}$/.test(phone)) { SF.toast('Nomor WhatsApp tidak valid', 'error'); return; }
+
+    var picks = [];
+    document.querySelectorAll('.gr-room').forEach(function (wrap) {
+      var cb = wrap.querySelector('.gr-check');
+      if (!cb || !cb.checked) return;
+      var roomId = wrap.getAttribute('data-id');
+      var rate = Number(wrap.getAttribute('data-rate')) || 0;
+      var occupant = (wrap.querySelector('.gr-occupant').value || '').trim() || name;
+      var dur = parseFloat(wrap.querySelector('.gr-duration').value);
+      if (!dur || dur <= 0) { SF.toast('Durasi salah satu kamar tidak valid', 'error'); return; }
+      picks.push({ roomId: roomId, rate: rate, occupant: occupant, dur: dur });
+    });
+    if (!picks.length) { SF.toast('Pilih minimal satu kamar', 'error'); return; }
+
+    var now = Date.now();
+    var bookingId = SF.genBookingId();
+    var newTxns = [];
+    var allocs = [];
+    var grand = 0;
+    var txnIds = SF.genTxnIds(picks.length);
+
+    picks.forEach(function (p, idx) {
+      var room = SF.getRooms().find(function (r) { return r.id === p.roomId; });
+      if (!room || room.status !== 'available') { SF.toast('Kamar tidak lagi tersedia, silakan ulangi', 'error'); return; }
+      var subtotal = Math.round(p.dur * p.rate);
+      grand += subtotal;
+      var txn = {
+        id: txnIds[idx], roomId: room.id, roomNumber: room.number,
+        customerName: p.occupant, customerPhone: phone,
+        staffName: (SF.currentUser() || {}).name || 'Staff',
+        createdAt: now, checkInAt: now,
+        estimatedCheckOutAt: now + p.dur * 3600000,
+        checkOutAt: null, durationHours: p.dur, actualHours: null,
+        pricePerHour: p.rate, extraFees: 0, discount: 0,
+        totalBilled: subtotal, amountPaid: 0,
+        paymentMethod: method, paymentStatus: 'belum_dibayar',
+        status: 'active', paidAtCheckIn: paidNow,
+        bookingId: bookingId, note: note, paidLog: []
+      };
+      newTxns.push(txn);
+      if (paidNow) allocs.push({ txnId: txn.id, amount: subtotal });
+    });
+
+    if (picks.length && !newTxns.length) return; // semua gagal
+
+    SF.setTransactions(SF.getTransactions().concat(newTxns));
+    newTxns.forEach(function (t) {
+      updateRoom(t.roomId, function (r) {
+        r.status = 'occupied';
+        r.customer = t.customerName;
+        r.checkInAt = now;
+        r.checkOutAt = null;
+        r.transactionId = t.id;
+      });
+    });
+    SF.setBookings(SF.getBookings().concat([{
+      id: bookingId, mainCustomer: name, mainPhone: phone,
+      createdAt: now, status: 'active',
+      staffName: (SF.currentUser() || {}).name || 'Staff',
+      note: note, roomIds: newTxns.map(function (t) { return t.roomId; })
+    }]));
+
+    if (paidNow && allocs.length) {
+      var payRes = SF.recordPayment({
+        amount: grand, method: method,
+        allocations: allocs, bookingId: bookingId,
+        note: 'Pembayaran reservasi grup sekaligus'
+      });
+      if (!payRes.ok) { SF.toast(payRes.message, 'error'); SF.refresh(); return; }
+      SF.recordCashIncome(grand, method, 'Reservasi grup ' + bookingId);
+    }
+    SF.logActivity('Reservasi grup ' + bookingId + ' — ' + name + ' (' + newTxns.length + ' kamar, ' + SF.fmtIDR(grand) + ')', 'booking', (SF.currentUser() || {}).name, { detail: paidNow ? 'Lunas sekaligus' : 'Belum dibayar' });
+    SF.closeModal();
+    SF.toast('Reservasi ' + bookingId + ' dibuat dengan ' + newTxns.length + ' kamar.', 'success');
+    SF.refresh();
+    SF.updateBadges();
   }
 
   function roomCheckOut(id) {
@@ -303,38 +500,36 @@
     if (due > 0 && receivedEl) received = Math.max(0, parseFloat(receivedEl.value) || 0);
     if (due < 0) received = 0; // kembalian dikembalikan, kas disesuaikan
 
-    var refund = 0;
-    var amountPaid = txn.amountPaid || 0;
-    var paidLog = (txn.paidLog || []).slice();
     var method = document.getElementById('co-method') ? document.getElementById('co-method').value : txn.paymentMethod;
 
-    if (due > 0 && received > 0) {
-      amountPaid += received;
-      paidLog.push({ amount: received, at: now, method: method });
-    } else if (due < 0) {
-      refund = -due;
-      amountPaid = final; // uang lebih dikembalikan ke pelanggan
-    }
-
-    var lunas = amountPaid >= final;
-
     // Perbarui transaksi yang sama — tidak membuat transaksi baru
-    var txns = SF.getTransactions().map(function (t) {
+    SF.setTransactions(SF.getTransactions().map(function (t) {
       if (t.id !== txn.id) return t;
       return Object.assign({}, t, {
         checkOutAt: now,
         actualHours: Math.round(((now - txn.checkInAt) / 3600000) * 100) / 100,
         extraFees: otFee,
         totalBilled: final,
-        amountPaid: amountPaid,
         paymentMethod: method,
-        paymentStatus: lunas ? 'lunas' : 'belum_dibayar',
-        status: 'completed',
-        refund: refund,
-        paidLog: paidLog
+        status: 'completed'
       });
-    });
-    SF.setTransactions(txns);
+    }));
+
+    // Pembayaran lewat buku besar (satu ID pembayaran unik, alokasi ke transaksi kamar ini)
+    if (due > 0 && received > 0) {
+      var alloc = Math.min(received, due);
+      var payRes = SF.recordPayment({
+        amount: received, method: method,
+        allocations: [{ txnId: txn.id, amount: alloc }],
+        bookingId: txn.bookingId || null,
+        note: 'Pelunasan check-out'
+      });
+      if (!payRes.ok) { SF.toast(payRes.message, 'error'); return; }
+      SF.recordCashIncome(received, method, 'Check-out ' + txn.customerName + ' — Kamar ' + room.number);
+      if (received > due) SF.toast('Kembalian ' + SF.fmtIDR(received - due), 'primary');
+    } else if (due < 0) {
+      SF.recordRefund({ txnId: txn.id, amount: -due, reason: 'Kembalian check-out (lebih bayar)' });
+    }
 
     var checkInAt = room.checkInAt;
     var customer = room.customer;
@@ -348,9 +543,10 @@
       r.housekeeping = { requestedAt: now, startedAt: null, startedBy: null, finishedAt: null, checklist: [false, false, false, false, false, false] };
       r.history.push({ customer: customer, checkInAt: checkInAt, checkOutAt: now, transactionId: txn.id });
     });
-    if (due > 0 && received > 0) {
-      SF.recordCashIncome(received, method, 'Check-out ' + customer + ' — Kamar ' + room.number);
-    }
+
+    var updated = SF.getTransactions().find(function (t) { return t.id === txn.id; });
+    var lunas = updated ? updated.paymentStatus === 'lunas' : false;
+    SF.refreshBookingStatus(txn.bookingId);
 
     SF.logActivity('Check-out kamar ' + room.number + ' — ' + customer + ' (' + SF.fmtIDR(final) + (lunas ? '' : ', belum lunas') + ')', 'checkout', staffName, { room: room.number, detail: otFee ? 'Overtime ' + SF.fmtIDR(otFee) : 'Tepat waktu' });
     SF.closeModal();
@@ -382,7 +578,8 @@
       ['Status Pembayaran', status.label],
       ['Sudah Dibayar', SF.fmtIDR(txn.amountPaid || 0)]
     ];
-    if (txn.refund) rows.push(['Pengembalian Dana', SF.fmtIDR(txn.refund)]);
+    var refunded = SF.txnRefunded(txn.id);
+    if (refunded) rows.push(['Pengembalian Dana', SF.fmtIDR(refunded)]);
     var rowHtml = rows.map(function (r) {
       return '<div class="r-row"><span>' + SF.esc(r[0]) + '</span><span style="font-weight:600">' + SF.esc(r[1]) + '</span></div>';
     }).join('');
@@ -724,7 +921,10 @@
     return '' +
       '<div class="flex between wrap mb-16">' +
         '<div><h2 style="font-size:17px;font-weight:800">Daftar Kamar</h2><div class="muted small">Pantau dan kelola seluruh kamar properti Anda</div></div>' +
-        (SF.isAdmin() ? '<button class="btn btn-primary" onclick="openRoomAdd()">' + SF.icon('plus') + ' Tambah Kamar</button>' : '') +
+        '<div class="flex wrap">' +
+          '<button class="btn btn-soft" onclick="openGroupCheckIn()">' + SF.icon('users') + ' Reservasi Grup</button>' +
+          (SF.isAdmin() ? '<button class="btn btn-primary" onclick="openRoomAdd()">' + SF.icon('plus') + ' Tambah Kamar</button>' : '') +
+        '</div>' +
       '</div>' +
       '<div class="card">' +
         '<div class="tabs">' +
@@ -765,4 +965,7 @@
   window.startCleaning = startCleaning;
   window.openCleaningChecklist = openCleaningChecklist;
   window.finishCleaning = finishCleaning;
+  window.openGroupCheckIn = openGroupCheckIn;
+  window.submitGroupCheckIn = submitGroupCheckIn;
+  window.recalcGroup = recalcGroup;
 })();

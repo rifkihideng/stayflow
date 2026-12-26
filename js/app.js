@@ -17,6 +17,9 @@
     marketingTemplates: 'stayflow_marketing_templates',
     activity: 'stayflow_activity',
     transactions: 'stayflow_transactions',
+    bookings: 'stayflow_bookings',
+    payments: 'stayflow_payments',
+    refunds: 'stayflow_refunds',
     shifts: 'stayflow_shifts',
     customerNotes: 'stayflow_customer_notes',
     users: 'stayflow_users',
@@ -320,11 +323,130 @@
   }
 
   function genTxnId() {
+    return genTxnIds(1)[0];
+  }
+
+  /* Generate beberapa ID transaksi unik sekaligus (untuk reservasi grup) */
+  function genTxnIds(count) {
     var d = new Date();
     var ymd = pad(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
     var list = getTransactions();
     var n = list.filter(function (t) { return (t.id || '').indexOf('TRX-' + ymd) === 0; }).length + 1;
-    return 'TRX-' + ymd + '-' + ('00' + n).slice(-3);
+    var out = [];
+    for (var i = 0; i < count; i++) out.push('TRX-' + ymd + '-' + ('00' + (n + i)).slice(-3));
+    return out;
+  }
+
+  function genSeqId(prefix, list) {
+    var d = new Date();
+    var ymd = pad(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
+    var n = list.filter(function (t) { return (t.id || '').indexOf(prefix + ymd) === 0; }).length + 1;
+    return prefix + ymd + '-' + ('00' + n).slice(-3);
+  }
+  function genBookingId() { return genSeqId('RSV-', getBookings()); }
+  function genPaymentId() { return genSeqId('PAY-', getPayments()); }
+  function genRefundId() { return genSeqId('RFND-', getRefunds()); }
+
+  /* ---------- Reservasi grup & buku besar pembayaran ---------- */
+  function getBookings() { return read(KEYS.bookings, []); }
+  function setBookings(b) { write(KEYS.bookings, b); }
+  function getPayments() { return read(KEYS.payments, []); }
+  function setPayments(p) { write(KEYS.payments, p); }
+  function getRefunds() { return read(KEYS.refunds, []); }
+  function setRefunds(r) { write(KEYS.refunds, r); }
+
+  function txnRefunded(txnId) {
+    return getRefunds().reduce(function (s, r) { return r.txnId === txnId ? s + (Number(r.amount) || 0) : s; }, 0);
+  }
+  function txnSisa(t) {
+    var billed = Number(t.totalBilled) || 0;
+    var paid = Number(t.amountPaid) || 0;
+    return Math.max(0, billed - paid);
+  }
+
+  function bookingTxns(bookingId) {
+    return getTransactions().filter(function (t) { return t.bookingId === bookingId; });
+  }
+
+  function refreshBookingStatus(bookingId) {
+    if (!bookingId) return;
+    var rooms = bookingTxns(bookingId);
+    if (!rooms.length) return;
+    var done = rooms.every(function (t) { return t.status === 'completed' || t.status === 'cancelled'; });
+    var allCancelled = rooms.every(function (t) { return t.status === 'cancelled'; });
+    if (!done) return;
+    setBookings(getBookings().map(function (b) {
+      return b.id === bookingId ? Object.assign({}, b, { status: allCancelled ? 'cancelled' : 'done' }) : b;
+    }));
+  }
+
+  /* Satu pembayaran dapat dialokasikan ke beberapa transaksi kamar.
+     Validasi: total alokasi <= nominal; alokasi per kamar <= sisa tagihan.
+     Tiap transaksi hanya diperbarui sekali per pembayaran (anti ganda). */
+  function recordPayment(opts) {
+    var amount = Math.round(Number(opts.amount) || 0);
+    if (!amount) return { ok: false, message: 'Nominal pembayaran tidak valid' };
+    var allocs = (opts.allocations || []).filter(function (a) { return (Number(a.amount) || 0) > 0; });
+    var sumA = allocs.reduce(function (s, a) { return s + Math.round(a.amount); }, 0);
+    if (sumA > amount) return { ok: false, message: 'Total alokasi melebihi nominal pembayaran' };
+
+    var txns = getTransactions();
+    var validAllocs = [];
+    for (var i = 0; i < allocs.length; i++) {
+      var t = txns.find(function (x) { return x.id === allocs[i].txnId; });
+      if (!t) return { ok: false, message: 'Transaksi tidak ditemukan: ' + allocs[i].txnId };
+      if (t.status === 'cancelled') return { ok: false, message: 'Transaksi ' + t.id + ' telah dibatalkan' };
+      var sisa = txnSisa(t);
+      if (allocs[i].amount > sisa) {
+        return { ok: false, message: 'Alokasi melebihi sisa tagihan ' + t.id };
+      }
+      validAllocs.push({ txnId: t.id, amount: Math.round(allocs[i].amount) });
+    }
+
+    var now = Date.now();
+    var staff = (currentUser() || {}).name || 'Staff';
+    var payment = {
+      id: genPaymentId(), amount: amount, method: opts.method || 'tunai',
+      at: now, staffName: staff, bookingId: opts.bookingId || null,
+      note: opts.note || '', allocations: validAllocs
+    };
+    var payments = getPayments();
+    payments.push(payment);
+    setPayments(payments);
+
+    txns = txns.map(function (t) {
+      var alloc = validAllocs.find(function (a) { return a.txnId === t.id; });
+      if (!alloc) return t;
+      var copy = Object.assign({}, t);
+      copy.paidLog = (t.paidLog || []).concat([{ amount: alloc.amount, at: now, method: payment.method, paymentId: payment.id }]);
+      copy.amountPaid = (Number(t.amountPaid) || 0) + alloc.amount;
+      copy.paymentStatus = copy.amountPaid >= (Number(t.totalBilled) || 0) ? 'lunas' : 'belum_dibayar';
+      return copy;
+    });
+    setTransactions(txns);
+    return { ok: true, payment: payment };
+  }
+
+  function recordRefund(opts) {
+    var amount = Math.round(Number(opts.amount) || 0);
+    if (!amount) return { ok: false, message: 'Nominal refund tidak valid' };
+    var t = getTransactions().find(function (x) { return x.id === opts.txnId; });
+    if (!t) return { ok: false, message: 'Transaksi tidak ditemukan' };
+    var now = Date.now();
+    var refund = {
+      id: genRefundId(), paymentId: opts.paymentId || null, txnId: t.id,
+      amount: amount, reason: opts.reason || '', at: now,
+      staffName: (currentUser() || {}).name || 'Staff'
+    };
+    setRefunds(getRefunds().concat([refund]));
+    setTransactions(getTransactions().map(function (x) {
+      if (x.id !== t.id) return x;
+      var copy = Object.assign({}, x);
+      copy.amountPaid = Math.max(0, (Number(x.amountPaid) || 0) - amount);
+      copy.paymentStatus = copy.amountPaid >= (Number(x.totalBilled) || 0) ? 'lunas' : 'belum_dibayar';
+      return copy;
+    }));
+    return { ok: true, refund: refund };
   }
 
   /* Migrasi: bangun transaksi dari data kamar yang sudah ada
@@ -1013,6 +1135,21 @@
     currentUser: currentUser,
     getTransactions: getTransactions,
     setTransactions: setTransactions,
+    getBookings: getBookings,
+    setBookings: setBookings,
+    getPayments: getPayments,
+    setPayments: setPayments,
+    getRefunds: getRefunds,
+    setRefunds: setRefunds,
+    genBookingId: genBookingId,
+    genPaymentId: genPaymentId,
+    genRefundId: genRefundId,
+    recordPayment: recordPayment,
+    recordRefund: recordRefund,
+    txnSisa: txnSisa,
+    txnRefunded: txnRefunded,
+    bookingTxns: bookingTxns,
+    refreshBookingStatus: refreshBookingStatus,
     getShifts: getShifts,
     setShifts: setShifts,
     getActiveShift: getActiveShift,
@@ -1026,6 +1163,7 @@
     setCustomerNotes: setCustomerNotes,
     getRoomRate: getRoomRate,
     genTxnId: genTxnId,
+    genTxnIds: genTxnIds,
     methodLabel: methodLabel,
     PAYMENT_METHODS: PAYMENT_METHODS,
     PAYMENT_STATUS: PAYMENT_STATUS,

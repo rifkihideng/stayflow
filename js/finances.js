@@ -314,6 +314,35 @@
     '</div>';
   }
 
+  function bookingRecapCard() {
+    var list = SF.getBookings();
+    var totals = list.reduce(function (a, b) {
+      var s = SF.bookingTxns(b.id).reduce(function (m, t) {
+        m.billed += (Number(t.totalBilled) || 0);
+        m.paid += (Number(t.amountPaid) || 0);
+        m.rooms += 1;
+        return m;
+      }, { billed: 0, paid: 0, rooms: 0 });
+      a.billed += s.billed; a.paid += s.paid; a.rooms += s.rooms;
+      return a;
+    }, { billed: 0, paid: 0, rooms: 0 });
+    var groupPay = SF.getPayments().filter(function (p) { return p.allocations && p.allocations.length > 1; }).length;
+    var refunds = SF.getRefunds().reduce(function (s, r) { return s + (Number(r.amount) || 0); }, 0);
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Reservasi Grup</div><div class="card-sub">Ringkasan pemesanan multi kamar</div></div>' +
+      '<button class="btn btn-soft btn-sm" onclick="StayFlow.navigate(\'bookings\')">' + SF.icon('users', 14) + ' Buka Reservasi</button></div>' +
+      '<div class="card-body" style="padding-top:6px;padding-bottom:6px">' +
+        '<div class="settings-row"><div class="settings-row-title">Jumlah reservasi</div><strong>' + list.length + '</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Kamar dipesan</div><strong>' + totals.rooms + '</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Total tagihan</div><strong>' + SF.fmtIDR(totals.billed) + '</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Total diterima</div><strong style="color:var(--green)">' + SF.fmtIDR(totals.paid) + '</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Total refund</div><strong style="color:var(--red)">' + SF.fmtIDR(refunds) + '</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Pembayaran gabungan</div><strong>' + groupPay + 'x</strong></div>' +
+        '<div class="settings-row"><div class="settings-row-title">Sisa pembayaran</div><strong style="color:var(--amber)">' + SF.fmtIDR(totals.billed - totals.paid) + '</strong></div>' +
+      '</div>' +
+    '</div>';
+  }
+
   function housekeepingRecapCard() {
     var entries = [];
     SF.getRooms().forEach(function (r) {
@@ -383,7 +412,7 @@
     (SF.isAdmin() ? adminStats() : '') +
     (SF.isAdmin() ? '<div class="grid grid-sidebar section-gap">' + methodBreakdown() + staffActivity() + '</div>' : '') +
     (SF.isAdmin() ? '<div class="grid grid-2 section-gap">' + staffRecapCard() + shiftRecapCard() + '</div>' : '') +
-    (SF.isAdmin() ? '<div class="section-gap">' + housekeepingRecapCard() + '</div>' : '') +
+    (SF.isAdmin() ? '<div class="grid grid-2 section-gap">' + bookingRecapCard() + housekeepingRecapCard() + '</div>' : '') +
     '<div class="section-gap">' + tableCard() + '</div>';
   }
 
