@@ -28,7 +28,8 @@
     branches: 'stayflow_branches',
     activeBranch: 'stayflow_active_branch',
     payroll: 'stayflow_payroll',
-    payrollConfig: 'stayflow_payroll_config'
+    payrollConfig: 'stayflow_payroll_config',
+    expenses: 'stayflow_expenses'
   };
 
   /* Kunci global: dibagikan ke semua cabang (tidak diberi prefix cabang) */
@@ -109,7 +110,17 @@
     send2: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
     card: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
     printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
-    banknote: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>'
+    banknote: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+    gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    wallet: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
+    calendarCheck: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/>',
+    bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    droplet: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
+    wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
+    fire: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    broom: '<path d="m13.35 6.35 4.3 4.3"/><path d="M13.65 3.65 4.3 13a1 1 0 0 0 0 1.41l5.3 5.3a1 1 0 0 0 1.41 0l9.34-9.34"/><path d="M3 21l9.34-9.34"/><path d="m4.3 13 6.7 6.7"/>',
+    wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    moneyTransfer: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 15h5"/><path d="m15 13 2 2-2 2"/>'
   };
 
   function icon(name, size) {
@@ -337,11 +348,13 @@
   function setMarketingTemplates(t) { write(KEYS.marketingTemplates, t); }
   function getActivity() { return read(KEYS.activity, []); }
   function setActivity(a) { write(KEYS.activity, a); }
+  function getExpenses() { return read(KEYS.expenses, []); }
+  function setExpenses(e) { write(KEYS.expenses, e); }
 
   /* ---------- Cabang (multi-lokasi) ---------- */
   var BRANCH_SCOPED = ['rooms', 'chats', 'rules', 'syncHistory', 'campaigns', 'segments',
     'marketingTemplates', 'activity', 'transactions', 'bookings', 'payments', 'refunds',
-    'shifts', 'customerNotes', 'payroll', 'payrollConfig'];
+    'shifts', 'customerNotes', 'payroll', 'payrollConfig', 'expenses'];
 
   function getBranches() { return read(KEYS.branches, []); }
   function setBranches(b) { write(KEYS.branches, b); }
@@ -733,6 +746,25 @@
     });
 
     write(FLAG, true);
+  }
+
+  /* Seed pengeluaran utilitas demo: agar halaman Keuangan tidak kosong
+     saat pertama kali dibuka. Berjalan sekali per cabang. */
+  function ensureExpenses() {
+    if (read(KEYS.expenses, null) !== null) return;
+    var now = Date.now();
+    var D = 24 * 3600000;
+    function d(daysAgo) { return new Date(now - daysAgo * D); }
+    function iso(dt) { return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()); }
+    var seed = [
+      { id: uid('exp'), name: 'Tagihan Listrik PLN', category: 'listrik', amount: 1850000, date: iso(d(3)), method: 'transfer', note: 'Token & pemakaian listrik bulanan seluruh lantai', createdAt: d(3).getTime() },
+      { id: uid('exp'), name: 'Tagihan Air PDAM', category: 'air', amount: 640000, date: iso(d(2)), method: 'transfer', note: 'Pemakaian air bersih satu bulan', createdAt: d(2).getTime() },
+      { id: uid('exp'), name: 'Langganan Internet WiFi', category: 'internet', amount: 850000, date: iso(d(5)), method: 'qris', note: 'Fiber 300 Mbps untuk tamu & operasional', createdAt: d(5).getTime() },
+      { id: uid('exp'), name: 'Pembelian Gas LPG', category: 'gas', amount: 420000, date: iso(d(7)), method: 'tunai', note: 'Isi ulang gas dapur & pantry', createdAt: d(7).getTime() },
+      { id: uid('exp'), name: 'Jasa Cleaning Service', category: 'kebersihan', amount: 550000, date: iso(d(1)), method: 'ewallet', note: 'Pembersihan area lobby & koridor', createdAt: d(1).getTime() },
+      { id: uid('exp'), name: 'Perawatan AC Kamar', category: 'perawatan', amount: 720000, date: iso(d(4)), method: 'transfer', note: 'Service AC 4 unit kamar', createdAt: d(4).getTime() }
+    ];
+    write(KEYS.expenses, seed);
   }
 
   /* ---------- Staff (akun tambahan, admin mengelola) ---------- */
@@ -1307,6 +1339,7 @@
     ensureSettings();
     ensureTransactions();
     ensureDemoPayments();
+    ensureExpenses();
     ensureUsers();
     applyTheme();
 
@@ -1403,6 +1436,8 @@
     setMarketingTemplates: setMarketingTemplates,
     getActivity: getActivity,
     setActivity: setActivity,
+    getExpenses: getExpenses,
+    setExpenses: setExpenses,
     getAIChatCount: getAIChatCount,
     getAICost: getAICost,
     isAdmin: isAdmin,

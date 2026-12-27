@@ -79,7 +79,7 @@
         '<div class="grid grid-2 qa-grid">' +
           '<button class="btn btn-primary" onclick="StayFlow.navigate(\'rooms\')">' + SF.icon('bed') + ' Kelola Kamar</button>' +
           '<button class="btn btn-soft" onclick="StayFlow.navigate(\'transactions\')">' + SF.icon('banknote') + ' Proses Pembayaran</button>' +
-          '<button class="btn btn-ghost" onclick="StayFlow.navigate(\'bookings\')">' + SF.icon('users') + ' Reservasi Grup</button>' +
+          '<button class="btn btn-ghost" onclick="StayFlow.navigate(\'rooms\');setRoomTab(\'reservasi\')">' + SF.icon('calendarCheck') + ' Reservasi Grup</button>' +
           '<button class="btn btn-ghost" onclick="StayFlow.navigate(\'customers\')">' + SF.icon('users') + ' Data Pelanggan</button>' +
           '<button class="btn btn-ghost" onclick="StayFlow.navigate(\'cash\')">' + SF.icon('clock') + ' Kas Shift</button>' +
         '</div>' +

@@ -45,12 +45,12 @@
         '<div class="stat-label">' + label + '</div>' + (sub ? '<div class="stat-trend">' + sub + '</div>' : '') + '</div></div>';
     }
     return '<div class="grid grid-4">' +
-      stat('users', 'blue', list.length, 'Jumlah Reservasi') +
+      stat('calendarCheck', 'blue', list.length, 'Jumlah Reservasi') +
       stat('bed', 'blue', totals.rooms, 'Kamar Dipesan') +
-      stat('file', 'purple', SF.fmtIDR(totals.billed), 'Total Nilai Tagihan') +
+      stat('banknote', 'purple', SF.fmtIDR(totals.billed), 'Total Nilai Tagihan') +
       stat('banknote', 'green', SF.fmtIDR(totals.paid), 'Total Diterima', 'Refund: ' + SF.fmtIDR(totals.refunded)) +
-      stat('link', 'cyan', groupPayments, 'Pembayaran Gabungan', '1 bayar untuk beberapa kamar') +
-      stat('banknote', 'purple', roomTxns, 'Transaksi per Kamar') +
+      stat('moneyTransfer', 'cyan', groupPayments, 'Pembayaran Gabungan', '1 bayar untuk beberapa kamar') +
+      stat('file', 'purple', roomTxns, 'Transaksi per Kamar') +
       stat('alert', 'red', SF.fmtIDR(totals.sisa), 'Sisa Pembayaran') +
       stat('checkCircle', 'green', list.filter(function (b) { return b.status === 'done'; }).length, 'Reservasi Selesai', 'Aktif: ' + list.filter(function (b) { return b.status === 'active'; }).length) +
     '</div>';
@@ -86,6 +86,9 @@
         '<td><span class="badge ' + meta.cls + '"><span class="dot"></span>' + meta.label + '</span></td>' +
         '<td><div class="cell-actions">' +
           '<button class="btn btn-primary btn-sm" onclick="openBookingDetail(\'' + b.id + '\')">' + SF.icon('eye', 14) + ' Detail</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="openBookingEdit(\'' + b.id + '\')" title="Edit reservasi">' + SF.icon('edit', 14) + '</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="openBookingStatus(\'' + b.id + '\')" title="Ubah status">' + SF.icon('refresh', 14) + '</button>' +
+          '<button class="btn btn-danger-soft btn-sm" onclick="deleteBooking(\'' + b.id + '\')" title="Hapus reservasi">' + SF.icon('trash', 14) + '</button>' +
         '</div></td>' +
       '</tr>';
     }).join('');
@@ -167,6 +170,155 @@
         '<button class="btn btn-primary btn-sm" onclick="openGroupPaymentModal(\'' + b.id + '\')">' + SF.icon('banknote', 14) + ' Pembayaran Gabungan</button></div>' +
         '<div class="table-wrap mt-8"><table class="table"><thead><tr><th>ID Pembayaran</th><th>Nominal</th><th>Metode</th><th>Alokasi</th><th>Waktu</th><th>Staff</th></tr></thead><tbody>' + payRows + '</tbody></table></div>' +
         (refundRows ? '<div class="settings-row-title mt-16">Riwayat Refund</div><div class="table-wrap mt-8"><table class="table"><thead><tr><th>ID</th><th>Nominal</th><th>Kamar</th><th>Alasan</th><th>Waktu</th><th>Staff</th></tr></thead><tbody>' + refundRows + '</tbody></table></div>' : '')
+    });
+  }
+
+  /* ---------- Edit / ubah status / hapus reservasi ---------- */
+  function cancelActiveRooms(bookingId, reason) {
+    var txns = SF.bookingTxns(bookingId).filter(function (t) { return t.status === 'active'; });
+    if (!txns.length) return;
+    var now = Date.now();
+    var staff = (SF.currentUser() || {}).name || 'Staff';
+    var txnsAll = SF.getTransactions().map(function (x) {
+      var t = txns.find(function (y) { return y.id === x.id; });
+      if (!t) return x;
+      return Object.assign({}, x, {
+        status: 'cancelled', cancelledAt: now, cancelledBy: staff,
+        cancelReason: reason || ('Reservasi dibatalkan')
+      });
+    });
+    SF.setTransactions(txnsAll);
+    txns.forEach(function (t) {
+      var paid = Number(t.amountPaid) || 0;
+      var refundable = Math.max(0, paid - SF.txnRefunded(t.id));
+      if (refundable > 0) {
+        SF.recordRefund({ txnId: t.id, amount: refundable, reason: reason || 'Pembatalan reservasi' });
+      }
+    });
+    SF.setRooms(SF.getRooms().map(function (r) {
+      var t = txns.find(function (y) { return y.roomId === r.id; });
+      if (!t || r.status !== 'occupied') return r;
+      var copy = Object.assign({}, r);
+      copy.status = 'needs_cleaning';
+      copy.customer = '';
+      copy.checkInAt = null;
+      copy.checkOutAt = now;
+      copy.transactionId = null;
+      copy.housekeeping = { requestedAt: now, startedAt: null, startedBy: null, finishedAt: null, checklist: [false, false, false, false, false, false] };
+      return copy;
+    }));
+  }
+
+  function openBookingEdit(id) {
+    var b = bookings().find(function (x) { return x.id === id; });
+    if (!b) return;
+    SF.openModal({
+      title: 'Edit Reservasi ' + b.id,
+      body:
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Pelanggan Utama <span class="req">*</span></label>' +
+          '<input class="input" id="be-name" value="' + SF.esc(b.mainCustomer) + '" /></div>' +
+          '<div class="field"><label class="label">No. WhatsApp <span class="req">*</span></label>' +
+          '<input class="input" id="be-phone" value="' + SF.esc(b.mainPhone) + '" /></div>' +
+        '</div>' +
+        '<div class="field"><label class="label">Umur Pelanggan Utama</label>' +
+        '<input class="input" id="be-age" type="number" min="1" max="120" step="1" value="' + (Number(b.mainAge) || '') + '" /></div>' +
+        '<div class="field"><label class="label">Catatan</label>' +
+        '<input class="input" id="be-note" value="' + SF.esc(b.note || '') + '" placeholder="Catatan reservasi" /></div>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitBookingEdit(\'' + b.id + '\')">' + SF.icon('check') + ' Simpan Perubahan</button>'
+    });
+  }
+
+  function submitBookingEdit(id) {
+    var b = bookings().find(function (x) { return x.id === id; });
+    if (!b) return;
+    var name = (document.getElementById('be-name').value || '').trim();
+    var phone = (document.getElementById('be-phone').value || '').trim();
+    var note = (document.getElementById('be-note').value || '').trim();
+    var age = parseInt(document.getElementById('be-age').value, 10);
+    if (!name) { SF.toast('Nama pelanggan utama wajib diisi', 'error'); return; }
+    if (!/^[0-9+\-\s]{9,}$/.test(phone)) { SF.toast('Nomor WhatsApp tidak valid', 'error'); return; }
+    if (age && (age < 1 || age > 120)) { SF.toast('Umur tidak valid (1–120 tahun)', 'error'); return; }
+    SF.setBookings(SF.getBookings().map(function (x) {
+      return x.id === id ? Object.assign({}, x, {
+        mainCustomer: name, mainPhone: phone,
+        mainAge: age || x.mainAge || null, note: note
+      }) : x;
+    }));
+    SF.logActivity('Reservasi ' + id + ' diperbarui', 'booking', (SF.currentUser() || {}).name, { detail: name });
+    SF.closeModal();
+    SF.toast('Reservasi ' + id + ' diperbarui', 'success');
+    SF.refresh();
+  }
+
+  function openBookingStatus(id) {
+    var b = bookings().find(function (x) { return x.id === id; });
+    if (!b) return;
+    var activeRooms = SF.bookingTxns(id).filter(function (t) { return t.status === 'active'; }).length;
+    SF.openModal({
+      title: 'Ubah Status — ' + b.id,
+      body:
+        '<div class="field"><label class="label">Status Reservasi</label>' +
+        '<select class="select" id="bs-status">' +
+          '<option value="active"' + (b.status === 'active' ? ' selected' : '') + '>Aktif</option>' +
+          '<option value="done"' + (b.status === 'done' ? ' selected' : '') + '>Selesai</option>' +
+          '<option value="cancelled"' + (b.status === 'cancelled' ? ' selected' : '') + '>Dibatalkan</option>' +
+        '</select></div>' +
+        (activeRooms > 0
+          ? '<div class="warning-box">' + SF.icon('info') + '<div>Masih ada <strong>' + activeRooms + ' kamar aktif</strong> pada reservasi ini. Mengubah status ke <em>Dibatalkan</em> akan membatalkan seluruh kamar aktif dan mencatat refund otomatis.</div></div>'
+          : '<p class="hint">' + SF.icon('info', 12) + ' Ubah status untuk menandai progres reservasi.</p>'),
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitBookingStatus(\'' + b.id + '\')">' + SF.icon('check') + ' Simpan Status</button>'
+    });
+  }
+
+  function submitBookingStatus(id) {
+    var b = bookings().find(function (x) { return x.id === id; });
+    if (!b) return;
+    var newStatus = document.getElementById('bs-status').value;
+    if (newStatus === b.status) { SF.closeModal(); return; }
+    var activeRooms = SF.bookingTxns(id).filter(function (t) { return t.status === 'active'; }).length;
+    if (newStatus === 'done' && activeRooms > 0) {
+      SF.toast('Masih ada ' + activeRooms + ' kamar aktif. Selesaikan check-out terlebih dahulu.', 'error');
+      return;
+    }
+    if (newStatus === 'cancelled') {
+      cancelActiveRooms(id, 'Pembatalan reservasi ' + id);
+    }
+    SF.setBookings(SF.getBookings().map(function (x) {
+      return x.id === id ? Object.assign({}, x, { status: newStatus }) : x;
+    }));
+    SF.logActivity('Status reservasi ' + id + ' diubah menjadi ' + newStatus, 'booking', (SF.currentUser() || {}).name);
+    SF.closeModal();
+    SF.toast('Status reservasi ' + id + ' diubah', 'success');
+    SF.refresh();
+  }
+
+  function deleteBooking(id) {
+    var b = bookings().find(function (x) { return x.id === id; });
+    if (!b) return;
+    var txns = SF.bookingTxns(id);
+    var active = txns.filter(function (t) { return t.status === 'active'; }).length;
+    if (active > 0) {
+      SF.toast('Tidak dapat menghapus: ' + active + ' kamar masih aktif. Check-out atau batalkan terlebih dahulu.', 'error');
+      return;
+    }
+    SF.confirmDialog('Hapus reservasi ' + b.id + ' (' + b.mainCustomer + ')? Seluruh ' + txns.length + ' transaksi kamar pada reservasi ini juga akan dihapus.', function () {
+      var ids = txns.map(function (t) { return t.id; });
+      SF.setTransactions(SF.getTransactions().filter(function (t) { return ids.indexOf(t.id) === -1; }));
+      SF.setRooms(SF.getRooms().map(function (r) {
+        if (ids.indexOf(r.transactionId) !== -1 && r.status !== 'occupied') {
+          return Object.assign({}, r, { status: 'available', customer: '', checkInAt: null, checkOutAt: null, transactionId: null });
+        }
+        return r;
+      }));
+      SF.setBookings(SF.getBookings().filter(function (x) { return x.id !== id; }));
+      SF.logActivity('Reservasi ' + id + ' dihapus', 'booking', (SF.currentUser() || {}).name, { detail: b.mainCustomer });
+      SF.toast('Reservasi ' + id + ' dihapus', 'success');
+      SF.refresh();
     });
   }
 
@@ -382,4 +534,11 @@
   window.bkPayRoom = bkPayRoom;
   window.bkCancelRoom = bkCancelRoom;
   window.confirmCancelRoom = confirmCancelRoom;
+  window.openBookingEdit = openBookingEdit;
+  window.submitBookingEdit = submitBookingEdit;
+  window.openBookingStatus = openBookingStatus;
+  window.submitBookingStatus = submitBookingStatus;
+  window.deleteBooking = deleteBooking;
+  window.renderReservationsTab = render;
+  window.afterRenderReservationsTab = afterRender;
 })();

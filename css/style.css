@@ -54,7 +54,7 @@
 
   --sidebar-w: 252px;
   --topbar-h: 64px;
-  --font: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
 body.dark {
@@ -158,7 +158,7 @@ svg { display: inline-block; vertical-align: middle; flex-shrink: 0; }
 }
 .nav-item:hover { background: var(--sidebar-hover); color: #fff; }
 .nav-item.active { background: var(--sidebar-active-bg); color: var(--sidebar-active-text); }
-.nav-icon svg { width: 19px; height: 19px; }
+.nav-icon svg { width: 18px; height: 18px; }
 .nav-label { flex: 1; }
 .nav-badge {
   background: var(--red);
@@ -302,7 +302,7 @@ body.dark .btn-soft:hover { background: #174237; }
   flex-wrap: wrap;
 }
 .card-title { font-size: 15.5px; font-weight: 700; }
-.card-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.card-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 .card-body { padding: 20px; }
 .card-body.no-pad { padding: 0; }
 
@@ -328,7 +328,7 @@ body.dark .btn-soft:hover { background: #174237; }
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.stat-icon svg { width: 21px; height: 21px; }
+.stat-icon svg { width: 18px; height: 18px; }
 .stat-icon.blue { background: var(--blue-bg); color: var(--blue); }
 .stat-icon.green { background: var(--green-bg); color: var(--green); }
 .stat-icon.amber { background: var(--amber-bg); color: var(--amber); }
@@ -336,15 +336,15 @@ body.dark .btn-soft:hover { background: #174237; }
 .stat-icon.purple { background: var(--purple-bg); color: var(--purple); }
 .stat-icon.cyan { background: var(--cyan-bg); color: var(--cyan); }
 .stat-info { min-width: 0; }
-.stat-value { font-size: clamp(17px, 1.1vw + 13px, 22px); font-weight: 800; letter-spacing: -0.4px; line-height: 1.1; }
-.stat-label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
-.stat-trend { font-size: 11.5px; font-weight: 700; margin-top: 3px; }
+.stat-value { font-size: clamp(17px, 1.1vw + 13px, 22px); font-weight: 800; letter-spacing: -0.4px; line-height: 1.15; }
+.stat-label { font-size: 12.5px; color: var(--muted); font-weight: 600; margin-top: 4px; }
+.stat-trend { font-size: 11.5px; font-weight: 700; margin-top: 4px; }
 .stat-trend.up { color: var(--green); }
 .stat-trend.down { color: var(--red); }
 
 /* KPI utama (lebih menonjol dari stat card biasa) */
 .kpi-card .stat-icon { width: 48px; height: 48px; border-radius: 11px; }
-.kpi-card .stat-icon svg { width: 23px; height: 23px; }
+.kpi-card .stat-icon svg { width: 20px; height: 20px; }
 .kpi-card .stat-value { font-size: clamp(20px, 1.4vw + 13px, 25px); }
 
 /* Strip metrik sekunder (bukan kartu — hindari "tembok kartu") */
@@ -397,6 +397,19 @@ body.dark .btn-soft:hover { background: #174237; }
 .badge-purple { background: var(--purple-bg); color: var(--purple); }
 .badge-cyan { background: var(--cyan-bg); color: var(--cyan); }
 .badge-gray { background: var(--surface-2); color: var(--muted); }
+
+/* Kategori pengeluaran: label + icon semantik */
+.cat-badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12.5px; font-weight: 700; color: var(--text-2);
+  white-space: nowrap;
+}
+.cat-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.cat-icon svg { width: 14px; height: 14px; }
 
 /* ---------- Forms ---------- */
 .field { margin-bottom: 15px; }
@@ -471,6 +484,33 @@ body.dark .btn-soft:hover { background: #174237; }
 }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+/* ---------- Page-level tabs (navigasi internal halaman) ---------- */
+.page-tabs {
+  display: flex; gap: 6px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--border); margin-bottom: 16px;
+}
+.page-tab {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 11px 16px; font-size: 13.5px; font-weight: 700;
+  color: var(--muted); border: none; background: none; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  transition: color 0.15s, border-color 0.15s;
+}
+.page-tab svg { width: 15px; height: 15px; }
+.page-tab:hover { color: var(--text); }
+.page-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+/* ---------- Check-in / Check-out list ---------- */
+.co-list { padding: 6px 20px 14px; }
+.co-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 0; border-bottom: 1px solid var(--border);
+}
+.co-row:last-child { border-bottom: none; }
+.co-title { font-size: 13.5px; font-weight: 700; }
+.co-sub { font-size: 12px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 4px; }
+.co-sub svg { width: 12px; height: 12px; }
 
 /* ---------- Room cards ---------- */
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
@@ -651,7 +691,7 @@ body.dark .warning-box { border-color: #6b5314; color: #e7c36a; }
   background: var(--surface-2); color: var(--muted);
   display: flex; align-items: center; justify-content: center;
 }
-.empty-icon svg { width: 24px; height: 24px; }
+.empty-icon svg { width: 20px; height: 20px; }
 .empty-title { font-weight: 700; color: var(--text-2); font-size: 14.5px; }
 .empty-sub { font-size: 12.5px; margin-top: 3px; }
 
@@ -727,6 +767,8 @@ body.dark .warning-box { border-color: #6b5314; color: #e7c36a; }
 .wrap { flex-wrap: wrap; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
+/* Beri jarak antara judul section dan subjudul/paragraf di bawahnya */
+h2 + .muted { margin-top: 6px; }
 .mt-8 { margin-top: 8px; }
 .mt-16 { margin-top: 16px; }
 .mb-16 { margin-bottom: 16px; }
@@ -813,6 +855,9 @@ body.dark .warning-box { border-color: #6b5314; color: #e7c36a; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; padding: 0 12px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tab { flex-shrink: 0; padding: 11px 12px; white-space: nowrap; }
+  .page-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .page-tabs::-webkit-scrollbar { display: none; }
+  .page-tab { flex-shrink: 0; padding: 11px 14px; white-space: nowrap; }
   .form-actions { flex-wrap: wrap; }
   .modal-foot { flex-wrap: wrap; }
   .btn { min-height: 42px; }

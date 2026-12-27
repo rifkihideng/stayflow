@@ -10,6 +10,21 @@
 
   var f = { q: '', from: '', to: '', room: '', staff: '', method: '', status: '' };
 
+  /* ---------- Pengeluaran Utilitas ---------- */
+  var EXPENSE_CATEGORIES = [
+    { id: 'listrik', label: 'Listrik' },
+    { id: 'air', label: 'Air' },
+    { id: 'internet', label: 'Internet / WiFi' },
+    { id: 'gas', label: 'Gas' },
+    { id: 'kebersihan', label: 'Kebersihan' },
+    { id: 'perawatan', label: 'Perawatan fasilitas' },
+    { id: 'lainnya', label: 'Operasional lainnya' }
+  ];
+  var UTILITY_IDS = { listrik: true, air: true, internet: true, gas: true };
+  var ex = { q: '', category: '', from: '', to: '', editingId: null };
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
   function allTxns() {
     return SF.getTransactions().slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
   }
@@ -115,6 +130,239 @@
       statCard('tag', 'purple', SF.fmtIDR(discountIn(isThisMonth)), 'Diskon Diberikan', 'Bulan ini') +
       statCard('bed', 'cyan', aktif, 'Transaksi Aktif', 'Sedang menginap') +
     '</div>';
+  }
+
+  /* ---------- Pengeluaran Utilitas: data & perhitungan ---------- */
+  function expenses() {
+    return SF.getExpenses().slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  }
+  function expenseLabel(id) {
+    var c = EXPENSE_CATEGORIES.find(function (x) { return x.id === id; });
+    return c ? c.label : (id || '-');
+  }
+  var EXPENSE_CATEGORY_ICONS = {
+    listrik: 'bolt', air: 'droplet', internet: 'wifi', gas: 'fire',
+    kebersihan: 'broom', perawatan: 'wrench', lainnya: 'file'
+  };
+  function expenseCategoryIcon(id) {
+    return EXPENSE_CATEGORY_ICONS[id] || 'file';
+  }
+  function filteredExpenses() {
+    var q = ex.q.toLowerCase();
+    return expenses().filter(function (e) {
+      if (q) {
+        var hay = ((e.name || '') + ' ' + (e.note || '') + ' ' + expenseLabel(e.category)).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      if (ex.category && e.category !== ex.category) return false;
+      if (ex.from && e.date < ex.from) return false;
+      if (ex.to && e.date > ex.to) return false;
+      return true;
+    });
+  }
+  function totalIncome() {
+    var sum = 0;
+    SF.getTransactions().forEach(function (t) {
+      (t.paidLog || []).forEach(function (p) { sum += (Number(p.amount) || 0); });
+    });
+    return sum;
+  }
+  function totalExpense() {
+    return expenses().reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+  }
+  function totalUtilityExpense() {
+    return expenses().filter(function (e) { return UTILITY_IDS[e.category]; })
+      .reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+  }
+
+  function summaryCards() {
+    var income = totalIncome();
+    var expense = totalExpense();
+    var utility = totalUtilityExpense();
+    var saldo = income - expense;
+    function sc(iconName, iconCls, value, label, sub) {
+      return '<div class="stat-card">' +
+        '<div class="stat-icon ' + iconCls + '">' + SF.icon(iconName, 22) + '</div>' +
+        '<div class="stat-info"><div class="stat-value" style="font-size:18px">' + value + '</div>' +
+        '<div class="stat-label">' + label + '</div>' +
+        (sub ? '<div class="stat-trend">' + sub + '</div>' : '') + '</div></div>';
+    }
+    return '<div class="section-eyebrow section-gap">Ringkasan Keuangan</div>' +
+      '<div class="grid grid-4">' +
+        sc('banknote', 'green', SF.fmtIDR(income), 'Total Pemasukan', 'Kas diterima dari pembayaran kamar') +
+        sc('moneyTransfer', 'red', SF.fmtIDR(expense), 'Total Pengeluaran', expense ? expenseLabelSummary() : 'Belum ada pengeluaran') +
+        sc('bolt', 'amber', SF.fmtIDR(utility), 'Pengeluaran Utilitas', 'Listrik, air, internet & gas') +
+        sc('wallet', saldo >= 0 ? 'blue' : 'red', SF.fmtIDR(saldo), 'Saldo Bersih', saldo >= 0 ? 'Pemasukan − pengeluaran' : 'Pengeluaran melebihi pemasukan') +
+      '</div>';
+  }
+
+  function expenseLabelSummary() {
+    var list = EXPENSE_CATEGORIES.filter(function (c) {
+      return expenses().some(function (e) { return e.category === c.id; });
+    });
+    return list.slice(0, 2).map(function (c) { return c.label; }).join(', ') + (list.length > 2 ? ', dll' : '');
+  }
+
+  function expenseFilterBar() {
+    return '<div class="filter-bar">' +
+      '<div class="search-box"><input class="input" id="exp-q" placeholder="Cari nama pengeluaran atau keterangan..." value="' + SF.esc(ex.q) + '" /></div>' +
+      '<div><select class="select" id="exp-category"></select></div>' +
+      '<div><input class="input" id="exp-from" type="date" value="' + SF.esc(ex.from) + '" /></div>' +
+      '<div><input class="input" id="exp-to" type="date" value="' + SF.esc(ex.to) + '" /></div>' +
+    '</div>';
+  }
+
+  function expenseTableRows() {
+    var tbody = document.getElementById('exp-tbody');
+    var count = document.getElementById('exp-count');
+    var list = filteredExpenses();
+    if (!tbody) return;
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Tidak ada pengeluaran yang cocok dengan filter</td></tr>';
+      if (count) count.textContent = '0 pengeluaran';
+      return;
+    }
+    tbody.innerHTML = list.map(function (e) {
+      return '<tr>' +
+        '<td class="cell-main">' + SF.esc(e.name) + '<div class="cell-sub">' + SF.esc(e.note || '-') + '</div></td>' +
+        '<td><span class="cat-badge"><span class="cat-icon">' + SF.icon(expenseCategoryIcon(e.category), 14) + '</span>' + SF.esc(expenseLabel(e.category)) + '</span></td>' +
+        '<td>' + SF.esc(e.date) + '</td>' +
+        '<td class="mono text-right" style="color:var(--red);font-weight:700">' + SF.fmtIDR(e.amount) + '</td>' +
+        '<td>' + SF.esc(SF.methodLabel(e.method)) + '</td>' +
+        '<td><div class="cell-actions">' +
+          '<button class="btn btn-ghost btn-sm" onclick="openExpenseDetail(\'' + e.id + '\')" title="Lihat detail">' + SF.icon('eye', 14) + '</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="openExpenseEdit(\'' + e.id + '\')" title="Edit">' + SF.icon('edit', 14) + '</button>' +
+          '<button class="btn btn-danger-soft btn-sm" onclick="deleteExpense(\'' + e.id + '\')" title="Hapus">' + SF.icon('trash', 14) + '</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    var sum = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+    if (count) count.textContent = list.length + ' pengeluaran · Total ' + SF.fmtIDR(sum);
+  }
+
+  function expenseSection() {
+    return '<div class="section-eyebrow section-gap">Pengeluaran Utilitas</div>' +
+      '<div class="flex between wrap mb-16">' +
+        '<div><h2 style="font-size:17px;font-weight:800">Pencatatan Pengeluaran</h2><div class="muted small">Catat tagihan listrik, air, internet, gas, dan operasional lainnya</div></div>' +
+        '<button class="btn btn-primary" onclick="openExpenseAdd()">' + SF.icon('plus') + ' Tambah Pengeluaran</button>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="card-head"><div><div class="card-title">Riwayat Pengeluaran</div><div class="card-sub">Data tersimpan otomatis di LocalStorage</div></div></div>' +
+        '<div class="card-body no-pad">' +
+          '<div style="padding:14px 20px 0">' + expenseFilterBar() + '</div>' +
+          '<div class="table-wrap"><table class="table"><thead><tr>' +
+            '<th>Nama Pengeluaran</th><th>Kategori</th><th>Tanggal</th><th>Nominal</th><th>Metode</th><th>Aksi</th>' +
+          '</tr></thead><tbody id="exp-tbody"></tbody></table></div>' +
+          '<div class="small muted" id="exp-count" style="padding:10px 20px"></div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  /* ---------- Pengeluaran Utilitas: CRUD ---------- */
+  function expenseFormBody(e) {
+    var catOptions = EXPENSE_CATEGORIES.map(function (c) {
+      return '<option value="' + c.id + '"' + (e && e.category === c.id ? ' selected' : '') + '>' + c.label + '</option>';
+    }).join('');
+    var methodOptions = SF.PAYMENT_METHODS.map(function (m) {
+      return '<option value="' + m.id + '"' + (e && e.method === m.id ? ' selected' : '') + '>' + m.label + '</option>';
+    }).join('');
+    var today = new Date();
+    var todayISO = today.getFullYear() + '-' + pad2(today.getMonth() + 1) + '-' + pad2(today.getDate());
+    return '' +
+      '<div class="field"><label class="label">Nama Pengeluaran <span class="req">*</span></label>' +
+      '<input class="input" id="xp-name" placeholder="Contoh: Tagihan Listrik PLN" value="' + SF.esc(e ? e.name : '') + '" /></div>' +
+      '<div class="form-row">' +
+        '<div class="field"><label class="label">Kategori <span class="req">*</span></label><select class="select" id="xp-category">' + catOptions + '</select></div>' +
+        '<div class="field"><label class="label">Nominal (Rupiah) <span class="req">*</span></label>' +
+        '<input class="input" id="xp-amount" type="number" min="0" step="1000" placeholder="Contoh: 500000" value="' + (e ? (Number(e.amount) || '') : '') + '" /></div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="field"><label class="label">Tanggal <span class="req">*</span></label><input class="input" id="xp-date" type="date" value="' + SF.esc(e ? e.date : todayISO) + '" /></div>' +
+        '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="xp-method">' + methodOptions + '</select></div>' +
+      '</div>' +
+      '<div class="field"><label class="label">Keterangan</label>' +
+      '<textarea class="textarea" id="xp-note" rows="2" placeholder="Keterangan tambahan (opsional)">' + SF.esc(e ? (e.note || '') : '') + '</textarea></div>';
+  }
+
+  function openExpenseAdd() {
+    ex.editingId = null;
+    SF.openModal({
+      title: 'Tambah Pengeluaran',
+      body: expenseFormBody(null),
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitExpense()">' + SF.icon('check') + ' Simpan Pengeluaran</button>'
+    });
+  }
+
+  function openExpenseEdit(id) {
+    var e = expenses().find(function (x) { return x.id === id; });
+    if (!e) return;
+    ex.editingId = id;
+    SF.openModal({
+      title: 'Edit Pengeluaran',
+      body: expenseFormBody(e),
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitExpense()">' + SF.icon('check') + ' Simpan Perubahan</button>'
+    });
+  }
+
+  function submitExpense() {
+    var name = (document.getElementById('xp-name').value || '').trim();
+    var category = document.getElementById('xp-category').value;
+    var amount = Math.round(parseFloat(document.getElementById('xp-amount').value) || 0);
+    var date = document.getElementById('xp-date').value;
+    var method = document.getElementById('xp-method').value;
+    var note = (document.getElementById('xp-note').value || '').trim();
+    if (!name) { SF.toast('Nama pengeluaran wajib diisi', 'error'); return; }
+    if (!amount || amount <= 0) { SF.toast('Nominal pengeluaran tidak valid', 'error'); return; }
+    if (!date) { SF.toast('Tanggal pengeluaran wajib diisi', 'error'); return; }
+
+    if (ex.editingId) {
+      SF.setExpenses(SF.getExpenses().map(function (x) {
+        return x.id === ex.editingId ? Object.assign({}, x, { name: name, category: category, amount: amount, date: date, method: method, note: note }) : x;
+      }));
+      SF.toast('Pengeluaran diperbarui', 'success');
+    } else {
+      var now = Date.now();
+      SF.setExpenses(SF.getExpenses().concat([{
+        id: SF.uid('exp'), name: name, category: category, amount: amount,
+        date: date, method: method, note: note, createdAt: now
+      }]));
+      SF.toast('Pengeluaran "' + name + '" dicatat', 'success');
+    }
+    ex.editingId = null;
+    SF.closeModal();
+    SF.refresh();
+  }
+
+  function openExpenseDetail(id) {
+    var e = expenses().find(function (x) { return x.id === id; });
+    if (!e) return;
+    SF.openModal({
+      title: 'Detail Pengeluaran',
+      body:
+        '<div class="field-static"><span class="fs-label">Nama</span><span class="fs-value">' + SF.esc(e.name) + '</span></div>' +
+        '<div class="field-static"><span class="fs-label">Kategori</span><span class="fs-value">' + SF.esc(expenseLabel(e.category)) + '</span></div>' +
+        '<div class="field-static"><span class="fs-label">Nominal</span><span class="fs-value" style="color:var(--red)">' + SF.fmtIDR(e.amount) + '</span></div>' +
+        '<div class="field-static"><span class="fs-label">Tanggal</span><span class="fs-value">' + SF.esc(e.date) + '</span></div>' +
+        '<div class="field-static"><span class="fs-label">Metode Pembayaran</span><span class="fs-value">' + SF.esc(SF.methodLabel(e.method)) + '</span></div>' +
+        '<div class="field-static"><span class="fs-label">Keterangan</span><span class="fs-value small">' + SF.esc(e.note || '-') + '</span></div>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Tutup</button>' +
+        '<button class="btn btn-primary" onclick="StayFlow.closeModal();openExpenseEdit(\'' + e.id + '\')">' + SF.icon('edit', 14) + ' Edit</button>'
+    });
+  }
+
+  function deleteExpense(id) {
+    var e = expenses().find(function (x) { return x.id === id; });
+    if (!e) return;
+    SF.confirmDialog('Hapus pengeluaran "' + e.name + '" (' + SF.fmtIDR(e.amount) + ')? Ringkasan keuangan akan diperbarui otomatis.', function () {
+      SF.setExpenses(SF.getExpenses().filter(function (x) { return x.id !== id; }));
+      SF.toast('Pengeluaran dihapus', 'success');
+      SF.refresh();
+    });
   }
 
   function methodBreakdown() {
@@ -338,7 +586,7 @@
     var refunds = SF.getRefunds().reduce(function (s, r) { return s + (Number(r.amount) || 0); }, 0);
     return '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Reservasi Grup</div><div class="card-sub">Ringkasan pemesanan multi kamar</div></div>' +
-      '<button class="btn btn-soft btn-sm" onclick="StayFlow.navigate(\'bookings\')">' + SF.icon('users', 14) + ' Buka Reservasi</button></div>' +
+      '<button class="btn btn-soft btn-sm" onclick="StayFlow.navigate(\'rooms\');setRoomTab(\'reservasi\')">' + SF.icon('calendarCheck', 14) + ' Buka Reservasi</button></div>' +
       '<div class="card-body" style="padding-top:6px;padding-bottom:6px">' +
         '<div class="settings-row"><div class="settings-row-title">Jumlah reservasi</div><strong>' + list.length + '</strong></div>' +
         '<div class="settings-row"><div class="settings-row-title">Kamar dipesan</div><strong>' + totals.rooms + '</strong></div>' +
@@ -418,6 +666,8 @@
     '</div>' +
     staffNotice +
     (SF.isAdmin() ? '<div class="warning-box mb-16" style="max-width:760px">' + SF.icon('info') + '<div>Data keuangan ini berasal dari <strong>simulasi pembayaran (LocalStorage)</strong> — bukan laporan terverifikasi bank/payment gateway. Struktur siap dihubungkan ke gateway sungguhan.</div></div>' : '') +
+    (SF.isAdmin() ? summaryCards() : '') +
+    (SF.isAdmin() ? expenseSection() : '') +
     (SF.isAdmin() ? adminStats() : '') +
     (SF.isAdmin() ? '<div class="grid grid-sidebar section-gap">' + methodBreakdown() + staffActivity() + '</div>' : '') +
     (SF.isAdmin() ? '<div class="grid grid-2 section-gap">' + staffRecapCard() + shiftRecapCard() + '</div>' : '') +
@@ -456,6 +706,24 @@
     bindSel('fin-method', 'method');
     bindSel('fin-status', 'status');
     tableRows();
+
+    // Pengeluaran utilitas: kategori, filter, dan tabel
+    var expCatEl = document.getElementById('exp-category');
+    if (expCatEl) {
+      expCatEl.innerHTML = '<option value="">Semua Kategori</option>' + EXPENSE_CATEGORIES.map(function (c) {
+        return '<option value="' + c.id + '"' + (ex.category === c.id ? ' selected' : '') + '>' + c.label + '</option>';
+      }).join('');
+      expCatEl.addEventListener('change', function () { ex.category = expCatEl.value; expenseTableRows(); });
+    }
+    var bindExp = function (id, key) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () { ex[key] = el.value; expenseTableRows(); });
+    };
+    bindExp('exp-q', 'q');
+    bindExp('exp-from', 'from');
+    bindExp('exp-to', 'to');
+    expenseTableRows();
   }
 
   SF.registerView('finances', {
@@ -471,4 +739,9 @@
   window.exportFinancesCSV = exportFinancesCSV;
   window.printFinanceReport = printFinanceReport;
   window.deleteTransaction = deleteTransaction;
+  window.openExpenseAdd = openExpenseAdd;
+  window.openExpenseEdit = openExpenseEdit;
+  window.submitExpense = submitExpense;
+  window.openExpenseDetail = openExpenseDetail;
+  window.deleteExpense = deleteExpense;
 })();

@@ -57,7 +57,7 @@
         '<td class="mono text-right" style="color:' + (remaining > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:700">' + SF.fmtIDR(remaining) + '</td>' +
         '<td><span class="badge badge-gray">' + SF.esc(SF.methodLabel(t.paymentMethod)) + '</span></td>' +
         '<td><span class="badge ' + status.cls + '"><span class="dot"></span>' + status.label + '</span>' +
-        (t.bookingId ? '<span class="badge badge-cyan" style="margin-left:4px">' + SF.icon('users', 11) + ' Grup</span>' : '') +
+        (t.bookingId ? '<span class="badge badge-cyan" style="margin-left:4px">' + SF.icon('calendarCheck', 11) + ' Grup</span>' : '') +
         (t.status === 'active' ? '<div class="cell-sub">sedang menginap</div>' : '') + '</td>' +
         '<td><div class="cell-actions">' + actions + '</div></td>' +
       '</tr>';
