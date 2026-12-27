@@ -9,11 +9,11 @@
 
   /* Status kamar bersama (dipakai juga oleh rooms.js & spreadsheet.js) */
   window.ROOM_STATUS = {
-    available: { label: 'Tersedia', cls: 'badge-green', color: '#16a34a' },
-    occupied: { label: 'Terisi', cls: 'badge-blue', color: '#2563eb' },
-    needs_cleaning: { label: 'Perlu Dibersihkan', cls: 'badge-cyan', color: '#0891b2' },
-    cleaning: { label: 'Sedang Dibersihkan', cls: 'badge-purple', color: '#7c3aed' },
-    maintenance: { label: 'Maintenance', cls: 'badge-amber', color: '#d97706' }
+    available: { label: 'Tersedia', cls: 'badge-green', color: '#1b9e6e' },
+    occupied: { label: 'Terisi', cls: 'badge-blue', color: '#3b82c4' },
+    needs_cleaning: { label: 'Perlu Dibersihkan', cls: 'badge-cyan', color: '#07829f' },
+    cleaning: { label: 'Sedang Dibersihkan', cls: 'badge-purple', color: '#6d5ae0' },
+    maintenance: { label: 'Maintenance', cls: 'badge-amber', color: '#c27308' }
   };
 
   function countByStatus(rooms, status) {
@@ -77,6 +77,25 @@
     '</div>';
   }
 
+  function kpiCard(iconName, iconCls, value, label, sub) {
+    return '<div class="stat-card kpi-card">' +
+      '<div class="stat-icon ' + iconCls + '">' + SF.icon(iconName, 23) + '</div>' +
+      '<div class="stat-info">' +
+        '<div class="stat-value">' + value + '</div>' +
+        '<div class="stat-label">' + label + '</div>' +
+        (sub ? '<div class="stat-trend" style="font-weight:600;color:var(--muted)">' + sub + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function metricCell(value, label, sub) {
+    return '<div class="metric-cell">' +
+      '<span class="mc-value">' + value + '</span>' +
+      '<span class="mc-label">' + label + '</span>' +
+      (sub ? '<span class="mc-sub">' + sub + '</span>' : '') +
+    '</div>';
+  }
+
   function renderActivity() {
     var list = SF.getActivity().slice(0, 8);
     if (!list.length) {
@@ -104,23 +123,28 @@
     var aiCost = SF.getAICost();
     var occupancy = total ? Math.round((occupied / total) * 100) : 0;
     var week = weeklySeries(rooms);
+    var revenueToday = SF.getPayments().filter(function (p) { return SF.isToday(p.at); })
+      .reduce(function (s, p) { return s + (Number(p.amount) || 0); }, 0);
 
     return '' +
+      '<div class="section-eyebrow">Ringkasan Kinerja</div>' +
       '<div class="grid grid-4">' +
-        statCard('building', 'blue', total, 'Total Kamar') +
-        statCard('checkCircle', 'green', available, 'Kamar Tersedia') +
-        statCard('bed', 'blue', occupied, 'Kamar Terisi') +
-        statCard('sliders', 'amber', maintenance, 'Kamar Maintenance') +
+        kpiCard('banknote', 'green', SF.fmtIDR(revenueToday), 'Pendapatan Hari Ini', 'Kas masuk hari ini') +
+        kpiCard('bed', 'blue', occupied, 'Kamar Terisi', 'Okupansi ' + occupancy + '%') +
+        kpiCard('checkCircle', 'green', available, 'Kamar Tersedia') +
+        kpiCard('login', 'cyan', ciToday, 'Check-in Hari Ini') +
       '</div>' +
 
-      '<div class="grid grid-4 section-gap">' +
-        statCard('login', 'cyan', ciToday, 'Check-in Hari Ini') +
-        statCard('logout', 'purple', coToday, 'Check-out Hari Ini') +
-        statCard('message', 'blue', convos, 'Percakapan WhatsApp') +
-        statCard('sparkles', 'purple', aiChats, 'Chat Menggunakan AI', 'Biaya: ' + SF.fmtIDR(aiCost)) +
+      '<div class="metric-strip section-gap">' +
+        metricCell(total, 'Total Kamar') +
+        metricCell(maintenance, 'Maintenance') +
+        metricCell(coToday, 'Check-out Hari Ini') +
+        metricCell(convos, 'Percakapan WA') +
+        metricCell(aiChats, 'Chat AI', 'Biaya ' + SF.fmtIDR(aiCost)) +
       '</div>' +
 
-      '<div class="grid grid-3 section-gap">' +
+      '<div class="section-eyebrow section-gap">Analisis Okupansi & Aktivitas</div>' +
+      '<div class="grid grid-3">' +
         // Okupansi donut
         '<div class="card">' +
           '<div class="card-head"><div><div class="card-title">Okupansi Kamar</div><div class="card-sub">Distribusi status kamar saat ini</div></div></div>' +
@@ -129,25 +153,26 @@
               '<canvas id="donut-chart" style="width:100%;height:100%"></canvas>' +
             '</div>' +
             '<div class="legend mt-16">' +
-              '<span class="legend-item"><span class="legend-swatch" style="background:#16a34a"></span>Tersedia (' + available + ')</span>' +
-              '<span class="legend-item"><span class="legend-swatch" style="background:#2563eb"></span>Terisi (' + occupied + ')</span>' +
-              '<span class="legend-item"><span class="legend-swatch" style="background:#0891b2"></span>Perlu Dibersihkan (' + countByStatus(rooms, 'needs_cleaning') + ')</span>' +
-              '<span class="legend-item"><span class="legend-swatch" style="background:#7c3aed"></span>Sedang Dibersihkan (' + countByStatus(rooms, 'cleaning') + ')</span>' +
-              '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>Maintenance (' + maintenance + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#1b9e6e"></span>Tersedia (' + available + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#3b82c4"></span>Terisi (' + occupied + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#07829f"></span>Perlu Dibersihkan (' + countByStatus(rooms, 'needs_cleaning') + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#6d5ae0"></span>Sedang Dibersihkan (' + countByStatus(rooms, 'cleaning') + ')</span>' +
+              '<span class="legend-item"><span class="legend-swatch" style="background:#c27308"></span>Maintenance (' + maintenance + ')</span>' +
             '</div>' +
           '</div>' +
         '</div>' +
         // Grafik mingguan
         '<div class="card" style="grid-column: span 2">' +
           '<div class="card-head"><div><div class="card-title">Aktivitas Check-in / Check-out</div><div class="card-sub">7 hari terakhir</div></div>' +
-            '<div class="legend"><span class="legend-item"><span class="legend-swatch" style="background:#2563eb"></span>Check-in</span>' +
-            '<span class="legend-item"><span class="legend-swatch" style="background:#16a34a"></span>Check-out</span></div>' +
+            '<div class="legend"><span class="legend-item"><span class="legend-swatch" style="background:#3b82c4"></span>Check-in</span>' +
+            '<span class="legend-item"><span class="legend-swatch" style="background:#1b9e6e"></span>Check-out</span></div>' +
           '</div>' +
           '<div class="card-body"><canvas id="bars-chart" style="width:100%;height:230px"></canvas></div>' +
         '</div>' +
       '</div>' +
 
-      '<div class="grid grid-2 section-gap">' +
+      '<div class="section-eyebrow section-gap">Operasional & Ringkasan AI</div>' +
+      '<div class="grid grid-2">' +
         '<div class="card">' +
           '<div class="card-head"><div><div class="card-title">Aktivitas Terbaru</div><div class="card-sub">Jejak operasional terkini</div></div>' +
             '<button class="btn btn-ghost btn-sm" onclick="StayFlow.navigate(\'rooms\')">Kelola Kamar</button></div>' +
@@ -181,11 +206,11 @@
       var needsClean = countByStatus(rooms, 'needs_cleaning');
       var cleaning = countByStatus(rooms, 'cleaning');
       SF.drawDonut(donut, [
-        { label: 'Tersedia', value: available, color: '#16a34a' },
-        { label: 'Terisi', value: occupied, color: '#2563eb' },
-        { label: 'Perlu Dibersihkan', value: needsClean, color: '#0891b2' },
-        { label: 'Sedang Dibersihkan', value: cleaning, color: '#7c3aed' },
-        { label: 'Maintenance', value: maintenance, color: '#d97706' }
+        { label: 'Tersedia', value: available, color: '#1b9e6e' },
+        { label: 'Terisi', value: occupied, color: '#3b82c4' },
+        { label: 'Perlu Dibersihkan', value: needsClean, color: '#07829f' },
+        { label: 'Sedang Dibersihkan', value: cleaning, color: '#6d5ae0' },
+        { label: 'Maintenance', value: maintenance, color: '#c27308' }
       ], occupancy + '%', 'Okupansi');
     }
 
@@ -193,8 +218,8 @@
     if (bars) {
       var week = weeklySeries(rooms);
       SF.drawBars(bars, week.labels, [
-        { label: 'Check-in', color: '#2563eb', data: week.checkins },
-        { label: 'Check-out', color: '#16a34a', data: week.checkouts }
+        { label: 'Check-in', color: '#3b82c4', data: week.checkins },
+        { label: 'Check-out', color: '#1b9e6e', data: week.checkouts }
       ]);
     }
   }
@@ -202,6 +227,7 @@
   SF.registerView('dashboard', {
     title: 'Dashboard',
     subtitle: 'Ringkasan performa bisnis Anda',
+    eyebrow: 'Ringkasan Owner',
     staffBlocked: true,
     render: render,
     afterRender: afterRender

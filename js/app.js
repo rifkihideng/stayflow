@@ -24,24 +24,44 @@
     customerNotes: 'stayflow_customer_notes',
     users: 'stayflow_users',
     session: 'stayflow_session',
-    seeded: 'stayflow_seeded_v2'
+    seeded: 'stayflow_seeded_v2',
+    branches: 'stayflow_branches',
+    activeBranch: 'stayflow_active_branch',
+    payroll: 'stayflow_payroll',
+    payrollConfig: 'stayflow_payroll_config'
   };
+
+  /* Kunci global: dibagikan ke semua cabang (tidak diberi prefix cabang) */
+  var GLOBAL_KEYS = {};
+  [KEYS.settings, KEYS.users, KEYS.session, KEYS.seeded, KEYS.branches, KEYS.activeBranch].forEach(function (k) { GLOBAL_KEYS[k] = true; });
+
+  /* ---------- Cabang (multi-lokasi) ---------- */
+  function rawActiveBranchId() {
+    var raw = localStorage.getItem(KEYS.activeBranch);
+    if (raw) return raw;
+    var br = read(KEYS.branches, []);
+    return br.length ? br[0].id : 'default';
+  }
+  function scopedKey(key) {
+    if (GLOBAL_KEYS[key]) return key;
+    return 'br_' + rawActiveBranchId() + '_' + key;
+  }
 
   /* ---------- LocalStorage helpers ---------- */
   function read(key, fallback) {
     try {
-      var raw = localStorage.getItem(key);
+      var raw = localStorage.getItem(scopedKey(key));
       return raw === null ? fallback : JSON.parse(raw);
     } catch (e) { return fallback; }
   }
   function write(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    try { localStorage.setItem(scopedKey(key), JSON.stringify(value)); } catch (e) {}
   }
 
   var store = {
     get: read,
     set: write,
-    remove: function (key) { localStorage.removeItem(key); }
+    remove: function (key) { localStorage.removeItem(scopedKey(key)); }
   };
 
   /* ---------- Icons (inline SVG, Feather-style) ---------- */
@@ -162,8 +182,9 @@
         { id: 'wt2', name: 'Info Harga', content: 'Untuk informasi harga lengkap, silakan kunjungi situs kami atau balas dengan kata "katalog".' }
       ],
       notifications: { checkin: true, checkout: true, chat: true, marketing: false },
-      appearance: { theme: 'light', accent: '#2563eb' },
-      allowExpenses: true
+      appearance: { theme: 'light', accent: '#0f6b54' },
+      allowExpenses: true,
+      guestFee: 0
     };
   }
 
@@ -270,8 +291,8 @@
   function ensureSeed() {
     if (!read(KEYS.seeded, false)) {
       // Migrasi: jika data lama sudah ada namun belum ditandai, jangan timpa.
-      if (!localStorage.getItem(KEYS.rooms)) seedData();
-      else store.set(KEYS.seeded, true);
+      if (!read(KEYS.rooms, null)) seedData();
+      else write(KEYS.seeded, true);
     }
   }
 
@@ -314,6 +335,91 @@
   function getActivity() { return read(KEYS.activity, []); }
   function setActivity(a) { write(KEYS.activity, a); }
 
+  /* ---------- Cabang (multi-lokasi) ---------- */
+  var BRANCH_SCOPED = ['rooms', 'chats', 'rules', 'syncHistory', 'campaigns', 'segments',
+    'marketingTemplates', 'activity', 'transactions', 'bookings', 'payments', 'refunds',
+    'shifts', 'customerNotes', 'payroll', 'payrollConfig'];
+
+  function getBranches() { return read(KEYS.branches, []); }
+  function setBranches(b) { write(KEYS.branches, b); }
+  function activeBranchId() { return rawActiveBranchId(); }
+  function getActiveBranch() {
+    var id = activeBranchId();
+    return getBranches().find(function (b) { return b.id === id; }) || getBranches()[0] || null;
+  }
+
+  function ensureBranches() {
+    if (read(KEYS.branches, null) !== null) return;
+    // Pertama kali fitur cabang aktif: buat cabang utama & migrasi data lama
+    var s = read(KEYS.settings, null) || defaultSettings();
+    var branch = {
+      id: 'default', name: s.propertyName || 'Cabang Utama',
+      address: s.contactAddress || '', createdAt: Date.now()
+    };
+    write(KEYS.branches, [branch]);
+    localStorage.setItem(KEYS.activeBranch, 'default');
+    BRANCH_SCOPED.forEach(function (k) {
+      var raw = localStorage.getItem(KEYS[k]);
+      if (raw !== null) localStorage.setItem('br_default_' + KEYS[k], raw);
+    });
+  }
+
+  function switchBranch(id) {
+    var br = getBranches().find(function (b) { return b.id === id; });
+    if (!br) return;
+    localStorage.setItem(KEYS.activeBranch, id);
+    ensureTransactions(); // bangun transaksi untuk kamar terisi di cabang ini
+    refresh();
+    updateUserUI();
+  }
+
+  function addBranch(name, address) {
+    var n = (name || '').trim();
+    if (!n) return { ok: false, message: 'Nama cabang wajib diisi' };
+    var br = { id: uid('br'), name: n, address: (address || '').trim(), createdAt: Date.now() };
+    setBranches(getBranches().concat([br]));
+    return { ok: true, branch: br };
+  }
+
+  function updateBranch(id, name, address) {
+    var n = (name || '').trim();
+    if (!n) return { ok: false, message: 'Nama cabang wajib diisi' };
+    if (!getBranches().some(function (b) { return b.id === id; })) return { ok: false, message: 'Cabang tidak ditemukan' };
+    setBranches(getBranches().map(function (b) {
+      return b.id === id ? Object.assign({}, b, { name: n, address: (address || '').trim() }) : b;
+    }));
+    return { ok: true };
+  }
+
+  function deleteBranch(id) {
+    var list = getBranches();
+    if (list.length <= 1) return { ok: false, message: 'Minimal harus ada satu cabang' };
+    if (id === 'default') return { ok: false, message: 'Cabang utama tidak dapat dihapus' };
+    setBranches(list.filter(function (b) { return b.id !== id; }));
+    // Bersihkan seluruh data cabang tersebut
+    Object.keys(localStorage).forEach(function (k) {
+      if (k.indexOf('br_' + id + '_') === 0) localStorage.removeItem(k);
+    });
+    if (activeBranchId() === id) localStorage.setItem(KEYS.activeBranch, list[0].id);
+    return { ok: true };
+  }
+
+  function renderBranchOptions(selectEl) {
+    var sel = selectEl || document.getElementById('branch-select');
+    if (!sel) return;
+    var list = getBranches();
+    sel.innerHTML = list.map(function (b) {
+      return '<option value="' + esc(b.id) + '">' + esc(b.name) + '</option>';
+    }).join('');
+    sel.value = activeBranchId();
+  }
+
+  /* ---------- Penggajian ---------- */
+  function getPayroll() { return read(KEYS.payroll, []); }
+  function setPayroll(p) { write(KEYS.payroll, p); }
+  function getPayrollConfig() { return read(KEYS.payrollConfig, {}); }
+  function setPayrollConfig(c) { write(KEYS.payrollConfig, c); }
+
   /* ---------- Transaksi ---------- */
   var PAYMENT_METHODS = [
     { id: 'tunai', label: 'Tunai' },
@@ -332,6 +438,51 @@
   function methodLabel(id) {
     var m = PAYMENT_METHODS.find(function (x) { return x.id === id; });
     return m ? m.label : (id || '-');
+  }
+
+  /* ---------- QRIS (simulasi) ---------- */
+  function qrSimSvg() {
+    // Pseudo-QR deterministik — hanya tampilan simulasi, bukan QR yang bisa dipindai
+    var seed = (getSettings().businessName || 'StayFlow') + '-qris';
+    var h = 2166136261;
+    for (var i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+    function rnd() {
+      h = Math.imul(h ^ (h >>> 15), 2246822519);
+      h = Math.imul(h ^ (h >>> 13), 3266489917);
+      h ^= h >>> 16;
+      return ((h >>> 0) % 1000) / 1000;
+    }
+    var n = 21, cell = 10, size = n * cell;
+    function inFinder(x, y) {
+      var corner = (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
+      if (!corner) return false;
+      var lx = x < 7 ? x : n - 1 - x;
+      var ly = y < 7 ? y : n - 1 - y;
+      var onBorder = lx === 0 || ly === 0 || lx === 6 || ly === 6;
+      var inCore = lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4;
+      return onBorder || inCore;
+    }
+    var rects = '';
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (inFinder(x, y) || rnd() > 0.52) rects += '<rect x="' + (x * cell) + '" y="' + (y * cell) + '" width="' + cell + '" height="' + cell + '" rx="1" />';
+      }
+    }
+    return '<svg viewBox="0 0 ' + size + ' ' + size + '" width="168" height="168" role="img" aria-label="Kode QRIS simulasi"><rect width="100%" height="100%" fill="#ffffff"/><g fill="#111827">' + rects + '</g></svg>';
+  }
+
+  function qrisBoxHtml() {
+    var s = getSettings();
+    return '<div class="qr-box" id="qris-box" hidden>' +
+      '<div class="qr-title">' + esc(s.businessName || 'StayFlow') + ' · QRIS Statis</div>' +
+      qrSimSvg() +
+      '<div class="qr-note">Simulasi QRIS — tunjukkan kode ini ke pelanggan untuk dipindai. Nominal dikonfirmasi manual oleh staff.</div>' +
+    '</div>';
+  }
+
+  function toggleQrisBox(select) {
+    var box = document.getElementById('qris-box');
+    if (box) box.hidden = select.value !== 'qris';
   }
 
   function getRoomRate(room) {
@@ -471,7 +622,7 @@
   /* Migrasi: bangun transaksi dari data kamar yang sudah ada
      (sekali saja, agar transaksi aktif & riwayat tidak hilang) */
   function ensureTransactions() {
-    if (localStorage.getItem(KEYS.transactions) !== null) return;
+    if (read(KEYS.transactions, null) !== null) return;
     var txns = [];
     var links = [];
     var methods = ['tunai', 'qris', 'transfer', 'ewallet'];
@@ -589,6 +740,7 @@
   }
   function shiftSummary(shift) {
     var byMethod = {};
+    var byCategory = {};
     var cashIn = 0, expenses = 0, totalIn = 0;
     (shift.entries || []).forEach(function (e) {
       if (e.kind === 'in') {
@@ -597,10 +749,12 @@
         byMethod[e.method] = (byMethod[e.method] || 0) + e.amount;
       } else {
         expenses += e.amount;
+        var cat = e.category || 'umum';
+        byCategory[cat] = (byCategory[cat] || 0) + e.amount;
       }
     });
     return {
-      totalIn: totalIn, cashIn: cashIn, expenses: expenses, byMethod: byMethod,
+      totalIn: totalIn, cashIn: cashIn, expenses: expenses, byMethod: byMethod, byCategory: byCategory,
       expectedCash: (shift.openingBalance || 0) + cashIn - expenses
     };
   }
@@ -706,10 +860,8 @@
     var dpr = window.devicePixelRatio || 1;
     var rect = canvas.getBoundingClientRect();
     var w = Math.max(rect.width, 80), h = rect.height || 220;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    canvas.style.width = w + 'px';
-    canvas.style.height = h + 'px';
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
     var ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { ctx: ctx, w: w, h: h };
@@ -830,6 +982,11 @@
       name = 'staff';
       view = views[name];
     }
+    if (view.staffOnly && isAdmin()) {
+      toast('Halaman ini khusus untuk Staff', 'warning');
+      name = 'dashboard';
+      view = views[name];
+    }
     currentView = name;
     if ((location.hash || '') !== '#' + name) {
       location.hash = '#' + name;
@@ -842,8 +999,13 @@
 
     var title = document.getElementById('page-title');
     var subtitle = document.getElementById('page-subtitle');
+    var eyebrow = document.getElementById('page-eyebrow');
     if (title) title.textContent = view.title;
     if (subtitle) subtitle.textContent = view.subtitle || '';
+    if (eyebrow) {
+      eyebrow.textContent = view.eyebrow || '';
+      eyebrow.hidden = !view.eyebrow;
+    }
 
     var container = document.getElementById('view-container');
     if (container) {
@@ -864,12 +1026,14 @@
   function openSidebar() {
     document.getElementById('sidebar').classList.add('open');
     document.getElementById('sidebar-overlay').classList.add('show');
+    document.body.classList.add('no-scroll');
   }
   function closeSidebar() {
     var sb = document.getElementById('sidebar');
     if (sb) sb.classList.remove('open');
     var ov = document.getElementById('sidebar-overlay');
     if (ov) ov.classList.remove('show');
+    document.body.classList.remove('no-scroll');
   }
 
   function updateBadges() {
@@ -963,7 +1127,7 @@
     var s = getSettings();
     var app = s.appearance || {};
     document.body.classList.toggle('dark', app.theme === 'dark');
-    document.documentElement.style.setProperty('--accent', app.accent || '#2563eb');
+    document.documentElement.style.setProperty('--accent', app.accent || '#0f6b54');
   }
 
   /* ---------- Auth (simulasi, LocalStorage) ---------- */
@@ -1035,6 +1199,12 @@
       var role = el.getAttribute('data-role');
       el.hidden = role === 'owner' ? !admin : role === 'staff' ? admin : false;
     });
+    // Pilih cabang (multi-lokasi, khusus owner)
+    var branchSel = document.getElementById('branch-select');
+    if (branchSel) {
+      branchSel.hidden = !admin;
+      if (admin) renderBranchOptions(branchSel);
+    }
   }
 
   function onLoginSubmit(e) {
@@ -1069,6 +1239,7 @@
 
   /* ---------- Init ---------- */
   function init() {
+    ensureBranches();
     ensureSeed();
     ensureSettings();
     ensureTransactions();
@@ -1091,6 +1262,10 @@
       else if (action === 'logout') logout();
     });
 
+    // Pindah cabang
+    var branchSel = document.getElementById('branch-select');
+    if (branchSel) branchSel.addEventListener('change', function () { switchBranch(branchSel.value); });
+
     // Escape closes modal
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeModal();
@@ -1100,6 +1275,17 @@
     window.addEventListener('hashchange', function () {
       var hash = (location.hash || '#dashboard').replace('#', '');
       navigate(hash);
+    });
+
+    // Redraw grafik dashboard saat ukuran layar berubah (rotasi / resize)
+    var resizeTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        if (currentView === 'dashboard' && views.dashboard && views.dashboard.afterRender) {
+          views.dashboard.afterRender();
+        }
+      }, 160);
     });
 
     var loginForm = document.getElementById('login-form');
@@ -1182,12 +1368,27 @@
     openNotifications: openNotifications,
     getUsers: getUsers,
     setUsers: setUsers,
+    getBranches: getBranches,
+    setBranches: setBranches,
+    activeBranchId: activeBranchId,
+    getActiveBranch: getActiveBranch,
+    switchBranch: switchBranch,
+    addBranch: addBranch,
+    updateBranch: updateBranch,
+    deleteBranch: deleteBranch,
+    renderBranchOptions: renderBranchOptions,
+    getPayroll: getPayroll,
+    setPayroll: setPayroll,
+    getPayrollConfig: getPayrollConfig,
+    setPayrollConfig: setPayrollConfig,
     getCustomerNotes: getCustomerNotes,
     setCustomerNotes: setCustomerNotes,
     getRoomRate: getRoomRate,
     genTxnId: genTxnId,
     genTxnIds: genTxnIds,
     methodLabel: methodLabel,
+    qrisBoxHtml: qrisBoxHtml,
+    toggleQrisBox: toggleQrisBox,
     PAYMENT_METHODS: PAYMENT_METHODS,
     PAYMENT_STATUS: PAYMENT_STATUS,
     seedData: seedData,

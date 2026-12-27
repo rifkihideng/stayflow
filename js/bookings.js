@@ -111,7 +111,7 @@
       }
       return '<tr>' +
         '<td class="cell-main">Kamar ' + SF.esc(t.roomNumber) + '</td>' +
-        '<td>' + SF.esc(t.customerName) + '</td>' +
+        '<td>' + SF.esc(t.customerName) + '<div class="cell-sub">' + (Number(t.guestCount) || 1) + ' tamu' + ((Number(t.guestFee) || 0) > 0 ? ' · +' + SF.fmtIDR(t.guestFee) : '') + (t.guest2Name ? ' · dengan ' + SF.esc(t.guest2Name) : '') + '</div></td>' +
         '<td>' + t.durationHours + ' jam</td>' +
         '<td>' + SF.fmtDateTime(t.checkInAt) + '</td>' +
         '<td>' + SF.fmtDateTime(t.estimatedCheckOutAt) + '</td>' +
@@ -155,6 +155,8 @@
           '<div class="field-static"><span class="fs-label">Pelanggan Utama</span><span class="fs-value">' + SF.esc(b.mainCustomer) + ' (' + SF.esc(b.mainPhone) + ')</span></div>' +
           '<div class="field-static"><span class="fs-label">Status</span><span class="fs-value">' + (BK_STATUS[b.status] || BK_STATUS.active).label + '</span></div>' +
         '</div>' +
+        (b.mainAge ? '<div class="field-static"><span class="fs-label">Umur</span><span class="fs-value">' + b.mainAge + ' tahun</span></div>' : '') +
+        (b.ktpData ? '<div class="field-static"><span class="fs-label">Foto KTP Utama</span><span class="fs-value"><img src="' + b.ktpData + '" alt="Foto KTP" style="max-width:200px;width:100%;border-radius:8px;border:1px solid var(--border);display:block" /></span></div>' : '') +
         '<div class="form-row">' +
           '<div class="field-static"><span class="fs-label">Dibuat</span><span class="fs-value">' + SF.fmtDateTime(b.createdAt) + ' · ' + SF.esc(b.staffName) + '</span></div>' +
           '<div class="field-static"><span class="fs-label">Catatan</span><span class="fs-value small">' + SF.esc(b.note || '-') + '</span></div>' +
@@ -177,9 +179,9 @@
     var roomRows = txns.map(function (t) {
       var sisa = SF.txnSisa(t);
       return '<div class="pay-row">' +
-        '<span class="pay-name" style="min-width:130px">Kamar ' + SF.esc(t.roomNumber) + ' <span class="pay-count">(' + SF.esc(t.customerName) + ')</span></span>' +
+        '<span class="pay-name">Kamar ' + SF.esc(t.roomNumber) + ' <span class="pay-count">(' + SF.esc(t.customerName) + ')</span></span>' +
         '<span class="pay-count">Sisa ' + SF.fmtIDR(sisa) + '</span>' +
-        '<input class="input gp-alloc" data-id="' + t.id + '" data-sisa="' + sisa + '" type="number" min="0" step="1000" value="0" style="width:130px;text-align:right" oninput="recalcGroupPayment()" />' +
+        '<input class="input gp-alloc" data-id="' + t.id + '" data-sisa="' + sisa + '" type="number" min="0" step="1000" value="0" oninput="recalcGroupPayment()" />' +
       '</div>';
     }).join('');
     SF.openModal({
@@ -189,7 +191,8 @@
         '<div class="field"><label class="label">Jumlah Diterima (Rp) <span class="req">*</span></label>' +
         '<input class="input" id="gp-amount" type="number" min="0" step="1000" placeholder="Nominal pembayaran" oninput="autoAllocateGroupPayment()" /></div>' +
         '<div class="field"><label class="label">Metode Pembayaran</label>' +
-        '<select class="select" id="gp-method">' + SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('') + '</select></div>' +
+        '<select class="select" id="gp-method" onchange="StayFlow.toggleQrisBox(this)">' + SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('') + '</select></div>' +
+        SF.qrisBoxHtml() +
         '<div class="label">Alokasi per Kamar (isi otomatis, boleh disesuaikan)</div>' + roomRows +
         '<div class="field-static" style="margin-top:12px"><span class="fs-label">Sisa Belum Dialokasikan</span><span class="fs-value" id="gp-left">Rp 0</span></div>' +
         '<div class="field-static"><span class="fs-label">Kembalian</span><span class="fs-value" id="gp-change">Rp 0</span></div>' +
@@ -337,8 +340,8 @@
     '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Riwayat Reservasi</div><div class="card-sub">Klik Detail untuk melihat seluruh transaksi kamar</div></div>' +
         '<div class="flex wrap" style="gap:10px">' +
-          '<input class="input" id="bk-q" placeholder="Cari Booking ID / nama / WA..." value="' + SF.esc(bk.q) + '" style="min-width:220px" />' +
-          '<select class="select" id="bk-status" style="width:160px">' +
+          '<input class="input" id="bk-q" placeholder="Cari Booking ID / nama / WA..." value="' + SF.esc(bk.q) + '" />' +
+          '<select class="select" id="bk-status">' +
             '<option value="">Semua Status</option>' +
             '<option value="active"' + (bk.status === 'active' ? ' selected' : '') + '>Aktif</option>' +
             '<option value="done"' + (bk.status === 'done' ? ' selected' : '') + '>Selesai</option>' +
@@ -365,6 +368,7 @@
   SF.registerView('bookings', {
     title: 'Reservasi',
     subtitle: 'Reservasi grup multi kamar',
+    eyebrow: 'Reservasi',
     render: render,
     afterRender: afterRender
   });

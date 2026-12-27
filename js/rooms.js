@@ -9,6 +9,51 @@
   var ROOM_TYPES = ['Standard', 'Deluxe', 'Suite', 'Family', 'Executive', 'Budget'];
   var roomFilter = 'all';
 
+  /* ---------- Foto KTP (kompresi di sisi klien agar muat di LocalStorage) ---------- */
+  var pendingKtp = null;
+  var pendingGroupKtp = null;
+
+  function readKtpFile(inputEl, cb) {
+    var file = inputEl.files && inputEl.files[0];
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { SF.toast('File KTP harus berupa gambar (JPG/PNG)', 'error'); inputEl.value = ''; return; }
+    if (file.size > 5 * 1024 * 1024) { SF.toast('Ukuran foto maksimal 5 MB', 'error'); inputEl.value = ''; return; }
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      var img = new Image();
+      img.onload = function () {
+        var maxW = 520;
+        var scale = Math.min(1, maxW / img.width);
+        var w = Math.max(1, Math.round(img.width * scale));
+        var h = Math.max(1, Math.round(img.height * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        cb({ name: file.name, dataUrl: canvas.toDataURL('image/jpeg', 0.72) });
+      };
+      img.onerror = function () { SF.toast('Gagal membaca gambar KTP', 'error'); };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function ktpThumb(dataUrl) {
+    if (!dataUrl) return '';
+    return '<img src="' + dataUrl + '" alt="Foto KTP" style="max-width:200px;width:100%;border-radius:8px;border:1px solid var(--border);display:block" />';
+  }
+
+  function attachKtpUpload(inputId, previewId, setFn) {
+    var input = document.getElementById(inputId);
+    if (!input) return;
+    input.addEventListener('change', function () {
+      readKtpFile(input, function (res) {
+        setFn(res);
+        var prev = document.getElementById(previewId);
+        if (prev) prev.innerHTML = ktpThumb(res.dataUrl) + '<div class="small muted" style="margin-top:4px">' + SF.esc(res.name) + '</div>';
+      });
+    });
+  }
+
   function statusBadge(status) {
     var s = window.ROOM_STATUS[status] || window.ROOM_STATUS.available;
     return '<span class="badge ' + s.cls + '"><span class="dot"></span>' + s.label + '</span>';
@@ -82,6 +127,13 @@
           '<div class="field"><label class="label">No. WhatsApp <span class="req">*</span></label>' +
           '<input class="input" id="ci-phone" placeholder="Contoh: 0812-3456-7890" autocomplete="off" /></div>' +
         '</div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Umur <span class="req">*</span></label>' +
+          '<input class="input" id="ci-age" type="number" min="1" max="120" step="1" placeholder="Contoh: 25" /></div>' +
+          '<div class="field"><label class="label">Foto KTP <span class="req">*</span></label>' +
+          '<input class="input" id="ci-ktp" type="file" accept="image/*" /></div>' +
+        '</div>' +
+        '<div id="ci-ktp-preview" class="small muted" style="margin:0 0 10px"></div>' +
         '<div class="field-static"><span class="fs-label">Waktu Check-in (otomatis)</span><span class="fs-value" id="ci-time"></span></div>' +
         '<div class="form-row">' +
           '<div class="field"><label class="label">Durasi Sewa (jam)</label>' +
@@ -89,21 +141,31 @@
           '<div class="field"><label class="label">Harga per Jam (tarif admin)</label>' +
           '<input class="input" id="ci-rate" type="text" value="' + SF.fmtIDR(rate) + '" readonly /></div>' +
         '</div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Jumlah Tamu</label>' +
+          '<input class="input" id="ci-guests" type="number" min="1" max="20" step="1" value="1" /></div>' +
+          '<div class="field"><label class="label">Biaya Tamu Tambahan (per tamu)</label>' +
+          '<input class="input" id="ci-guest-rate" type="text" value="' + SF.fmtIDR(Number(SF.getSettings().guestFee) || 0) + '" readonly /></div>' +
+        '</div>' +
+        '<div class="field"><label class="label">Nama Tamu Kedua (opsional)</label>' +
+        '<input class="input" id="ci-guest2" placeholder="Nama teman yang ikut sekamar" autocomplete="off" /></div>' +
         '<div class="field-static"><span class="fs-label">Estimasi Check-out (otomatis)</span><span class="fs-value" id="ci-est"></span></div>' +
         '<div class="field"><label class="label">Diskon (Rp, opsional)</label>' +
         '<input class="input" id="ci-discount" type="number" min="0" step="1000" value="0" /></div>' +
         '<div class="field"><label class="label">Informasi Tambahan (opsional)</label>' +
         '<textarea class="textarea" id="ci-note" rows="2" placeholder="Catatan pelayanan, permintaan khusus, dll."></textarea></div>' +
+        '<div class="field-static"><span class="fs-label">Biaya Tamu Tambahan</span><span class="fs-value" id="ci-guest-total">Rp 0</span></div>' +
         '<div class="field-static"><span class="fs-label">Total Harga Sewa</span><span class="fs-value" id="ci-total" style="color:var(--primary)"></span></div>' +
         '<div class="form-row">' +
           '<div class="field"><label class="label">Metode Pembayaran</label>' +
-          '<select class="select" id="ci-method">' + methods + '</select></div>' +
+          '<select class="select" id="ci-method" onchange="StayFlow.toggleQrisBox(this)">' + methods + '</select></div>' +
           '<div class="field"><label class="label">Status Pembayaran</label>' +
           '<select class="select" id="ci-status">' +
             '<option value="belum_dibayar">Belum Dibayar (saat check-out)</option>' +
             '<option value="lunas">Lunas (dibayar di awal)</option>' +
           '</select></div>' +
         '</div>' +
+        SF.qrisBoxHtml() +
         '<p class="hint">' + SF.icon('info', 12) + ' Estimasi check-out dan total biaya dihitung otomatis dari durasi × tarif.</p>',
       footer:
         '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
@@ -112,7 +174,9 @@
     setTimeout(function () {
       var el = document.getElementById('ci-name');
       if (el) el.focus();
-      ['ci-duration', 'ci-discount'].forEach(function (fid) {
+      pendingKtp = null;
+      attachKtpUpload('ci-ktp', 'ci-ktp-preview', function (r) { pendingKtp = r; });
+      ['ci-duration', 'ci-discount', 'ci-guests'].forEach(function (fid) {
         var f = document.getElementById(fid);
         if (f) f.addEventListener('input', function () { recalcCheckIn(id); });
       });
@@ -126,6 +190,8 @@
     var rate = roomRate(room) || 0;
     var durEl = document.getElementById('ci-duration');
     var discEl = document.getElementById('ci-discount');
+    var guestsEl = document.getElementById('ci-guests');
+    var guestTotalEl = document.getElementById('ci-guest-total');
     var timeEl = document.getElementById('ci-time');
     var estEl = document.getElementById('ci-est');
     var totalEl = document.getElementById('ci-total');
@@ -133,10 +199,13 @@
     var now = Date.now();
     var dur = parseFloat(durEl.value) || 0;
     var discount = Math.max(0, parseFloat(discEl.value) || 0);
+    var guests = Math.max(1, Math.floor(parseFloat(guestsEl ? guestsEl.value : 1) || 1));
+    var guestFee = (Number(SF.getSettings().guestFee) || 0) * (guests - 1);
     if (timeEl) timeEl.textContent = SF.fmtDateTime(now);
     if (estEl) estEl.textContent = dur > 0 ? SF.fmtDateTime(now + dur * 3600000) : '-';
     var subtotal = Math.round(dur * rate);
-    var total = Math.max(0, subtotal - Math.min(discount, subtotal));
+    var total = Math.max(0, subtotal - Math.min(discount, subtotal)) + guestFee;
+    if (guestTotalEl) guestTotalEl.textContent = SF.fmtIDR(guestFee);
     totalEl.textContent = SF.fmtIDR(total);
   }
 
@@ -149,19 +218,25 @@
     var phone = (document.getElementById('ci-phone').value || '').trim();
     var dur = parseFloat(document.getElementById('ci-duration').value);
     var discount = Math.max(0, parseFloat(document.getElementById('ci-discount').value) || 0);
+    var guests = Math.max(1, Math.floor(parseFloat(document.getElementById('ci-guests').value) || 1));
+    var guestFee = (Number(SF.getSettings().guestFee) || 0) * (guests - 1);
+    var guest2 = (document.getElementById('ci-guest2').value || '').trim();
     var note = (document.getElementById('ci-note').value || '').trim();
     var method = document.getElementById('ci-method').value;
     var paidNow = document.getElementById('ci-status').value === 'lunas';
     var rate = roomRate(room);
+    var age = parseInt(document.getElementById('ci-age').value, 10);
 
     if (!name) { SF.toast('Nama pelanggan wajib diisi', 'error'); return; }
     if (!/^[0-9+\-\s]{9,}$/.test(phone)) { SF.toast('Nomor WhatsApp tidak valid (min. 9 digit)', 'error'); return; }
+    if (!age || age < 1 || age > 120) { SF.toast('Umur tamu wajib diisi (1–120 tahun)', 'error'); return; }
+    if (!pendingKtp) { SF.toast('Upload foto KTP wajib untuk check-in', 'error'); return; }
     if (!dur || dur <= 0) { SF.toast('Durasi sewa wajib diisi', 'error'); return; }
     if (!rate) { SF.toast('Tarif kamar belum diatur oleh Admin', 'error'); return; }
 
     var subtotal = Math.round(dur * rate);
-    if (discount > subtotal) { SF.toast('Diskon tidak boleh melebihi total', 'error'); return; }
-    var total = Math.max(0, subtotal - discount);
+    if (discount > subtotal) { SF.toast('Diskon tidak boleh melebihi biaya sewa', 'error'); return; }
+    var total = Math.max(0, subtotal - discount) + guestFee;
 
     // Validasi anti ganda: kamar tersedia & tidak ada transaksi aktif
     var dup = SF.getTransactions().some(function (t) {
@@ -180,6 +255,8 @@
       estimatedCheckOutAt: now + dur * 3600000,
       checkOutAt: null, durationHours: dur, actualHours: null,
       pricePerHour: rate, extraFees: 0, discount: discount,
+      guestCount: guests, guestFee: guestFee, guest2Name: guest2,
+      customerAge: age, ktpName: pendingKtp.name, ktpData: pendingKtp.dataUrl,
       totalBilled: total,
       amountPaid: 0,
       paymentMethod: method,
@@ -209,7 +286,7 @@
       if (!payRes.ok) { checkinBusy = false; SF.toast(payRes.message, 'error'); SF.refresh(); return; }
       SF.recordCashIncome(total, method, 'Check-in ' + name + ' — Kamar ' + room.number);
     }
-    SF.logActivity('Check-in kamar ' + room.number + ' — ' + name + ' (' + SF.fmtIDR(total) + ')', 'checkin', txn.staffName, { room: room.number, detail: 'Durasi ' + dur + ' jam · ' + SF.methodLabel(method) + ' · ' + (paidNow ? 'Lunas' : 'Belum dibayar') });
+    SF.logActivity('Check-in kamar ' + room.number + ' — ' + name + ' (' + SF.fmtIDR(total) + ')', 'checkin', txn.staffName, { room: room.number, detail: 'Durasi ' + dur + ' jam · ' + guests + ' tamu · ' + SF.methodLabel(method) + ' · ' + (paidNow ? 'Lunas' : 'Belum dibayar') });
     checkinBusy = false;
     SF.closeModal();
     SF.toast('Check-in berhasil. Transaksi ' + txn.id + ' tercatat.', 'success');
@@ -234,9 +311,11 @@
         '<div class="gr-detail" hidden>' +
           '<div class="form-row" style="margin-top:10px">' +
             '<div class="field"><label class="label">Penghuni</label><input class="input gr-occupant" placeholder="Nama penghuni" /></div>' +
+            '<div class="field"><label class="label">Jumlah Tamu</label><input class="input gr-guests" type="number" min="1" max="20" step="1" value="1" /></div>' +
             '<div class="field"><label class="label">Durasi (jam)</label><input class="input gr-duration" type="number" min="1" max="720" step="0.5" value="1" /></div>' +
           '</div>' +
-          '<div class="small muted" style="margin-top:2px">Estimasi check-out: <span class="gr-est">-</span> · Subtotal: <strong class="gr-sub">Rp 0</strong></div>' +
+          '<div class="field" style="margin-top:10px"><label class="label">Nama Tamu Kedua (opsional)</label><input class="input gr-guest2" placeholder="Nama teman yang ikut sekamar" /></div>' +
+          '<div class="small muted" style="margin-top:2px">Estimasi check-out: <span class="gr-est">-</span> · Tamu tambahan: <span class="gr-guest-fee">Rp 0</span> · Subtotal: <strong class="gr-sub">Rp 0</strong></div>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -250,6 +329,13 @@
           '<div class="field"><label class="label">No. WhatsApp <span class="req">*</span></label>' +
           '<input class="input" id="gci-phone" placeholder="Contoh: 081234567890" /></div>' +
         '</div>' +
+        '<div class="form-row">' +
+          '<div class="field"><label class="label">Umur Pelanggan Utama <span class="req">*</span></label>' +
+          '<input class="input" id="gci-age" type="number" min="1" max="120" step="1" placeholder="Contoh: 30" /></div>' +
+          '<div class="field"><label class="label">Foto KTP Utama <span class="req">*</span></label>' +
+          '<input class="input" id="gci-ktp" type="file" accept="image/*" /></div>' +
+        '</div>' +
+        '<div id="gci-ktp-preview" class="small muted" style="margin:0 0 10px"></div>' +
         '<div class="field"><label class="label">Catatan (opsional)</label>' +
         '<input class="input" id="gci-note" placeholder="Catatan reservasi grup" /></div>' +
         '<div class="label" style="margin-top:6px">Pilih Kamar (hanya kamar tersedia)</div>' +
@@ -257,19 +343,22 @@
         '<div class="field-static" style="margin-top:14px"><span class="fs-label">Total Seluruh Kamar</span><span class="fs-value" id="gci-total" style="color:var(--primary)">Rp 0</span></div>' +
         '<div class="form-row">' +
           '<div class="field"><label class="label">Metode Pembayaran</label>' +
-          '<select class="select" id="gci-method">' + SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('') + '</select></div>' +
+          '<select class="select" id="gci-method" onchange="StayFlow.toggleQrisBox(this)">' + SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('') + '</select></div>' +
           '<div class="field"><label class="label">Status Pembayaran</label>' +
           '<select class="select" id="gci-status">' +
             '<option value="belum_dibayar">Belum Dibayar</option>' +
             '<option value="lunas">Lunas — bayar semua sekaligus</option>' +
           '</select></div>' +
         '</div>' +
+        SF.qrisBoxHtml() +
         '<p class="hint">' + SF.icon('info', 12) + ' Setiap kamar punya durasi, harga, dan estimasi check-out sendiri. Pembayaran lunas di awal dicatat sebagai satu pembayaran yang dialokasikan ke semua kamar.</p>',
       footer:
         '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
         '<button class="btn btn-primary" onclick="submitGroupCheckIn()">' + SF.icon('login') + ' Buat Reservasi & Check-in</button>'
     });
     bindGroupEvents();
+    pendingGroupKtp = null;
+    attachKtpUpload('gci-ktp', 'gci-ktp-preview', function (r) { pendingGroupKtp = r; });
   }
 
   function bindGroupEvents() {
@@ -287,7 +376,7 @@
         recalcGroup();
       });
     });
-    document.querySelectorAll('.gr-duration, .gr-occupant').forEach(function (el) {
+    document.querySelectorAll('.gr-duration, .gr-occupant, .gr-guests').forEach(function (el) {
       el.addEventListener('input', recalcGroup);
     });
     var nameEl = document.getElementById('gci-name');
@@ -314,8 +403,12 @@
       count++;
       var rate = Number(wrap.getAttribute('data-rate')) || 0;
       var dur = parseFloat(wrap.querySelector('.gr-duration').value) || 0;
-      var sub = Math.round(dur * rate);
+      var guests = Math.max(1, Math.floor(parseFloat(wrap.querySelector('.gr-guests').value) || 1));
+      var guestFee = (Number(SF.getSettings().guestFee) || 0) * (guests - 1);
+      var sub = Math.round(dur * rate) + guestFee;
       wrap.querySelector('.gr-sub').textContent = SF.fmtIDR(sub);
+      var gfEl = wrap.querySelector('.gr-guest-fee');
+      if (gfEl) gfEl.textContent = SF.fmtIDR(guestFee);
       var est = wrap.querySelector('.gr-est');
       if (est) est.textContent = dur > 0 ? SF.fmtDateTime(Date.now() + dur * 3600000) : '-';
       grand += sub;
@@ -332,8 +425,11 @@
     var note = (document.getElementById('gci-note').value || '').trim();
     var method = document.getElementById('gci-method').value;
     var paidNow = document.getElementById('gci-status').value === 'lunas';
+    var age = parseInt(document.getElementById('gci-age').value, 10);
     if (!name) { SF.toast('Nama pelanggan utama wajib diisi', 'error'); return; }
     if (!/^[0-9+\-\s]{9,}$/.test(phone)) { SF.toast('Nomor WhatsApp tidak valid', 'error'); return; }
+    if (!age || age < 1 || age > 120) { SF.toast('Umur pelanggan utama wajib diisi (1–120 tahun)', 'error'); return; }
+    if (!pendingGroupKtp) { SF.toast('Upload foto KTP utama wajib untuk reservasi grup', 'error'); return; }
 
     var picks = [];
     document.querySelectorAll('.gr-room').forEach(function (wrap) {
@@ -343,8 +439,10 @@
       var rate = Number(wrap.getAttribute('data-rate')) || 0;
       var occupant = (wrap.querySelector('.gr-occupant').value || '').trim() || name;
       var dur = parseFloat(wrap.querySelector('.gr-duration').value);
+      var guests = Math.max(1, Math.floor(parseFloat(wrap.querySelector('.gr-guests').value) || 1));
+      var guest2 = (wrap.querySelector('.gr-guest2').value || '').trim();
       if (!dur || dur <= 0) { SF.toast('Durasi salah satu kamar tidak valid', 'error'); return; }
-      picks.push({ roomId: roomId, rate: rate, occupant: occupant, dur: dur });
+      picks.push({ roomId: roomId, rate: rate, occupant: occupant, dur: dur, guests: guests, guest2: guest2 });
     });
     if (!picks.length) { SF.toast('Pilih minimal satu kamar', 'error'); return; }
     groupCheckinBusy = true;
@@ -359,7 +457,8 @@
     picks.forEach(function (p, idx) {
       var room = SF.getRooms().find(function (r) { return r.id === p.roomId; });
       if (!room || room.status !== 'available') { SF.toast('Kamar tidak lagi tersedia, silakan ulangi', 'error'); return; }
-      var subtotal = Math.round(p.dur * p.rate);
+      var guestFee = (Number(SF.getSettings().guestFee) || 0) * (p.guests - 1);
+      var subtotal = Math.round(p.dur * p.rate) + guestFee;
       grand += subtotal;
       var txn = {
         id: txnIds[idx], roomId: room.id, roomNumber: room.number,
@@ -369,6 +468,8 @@
         estimatedCheckOutAt: now + p.dur * 3600000,
         checkOutAt: null, durationHours: p.dur, actualHours: null,
         pricePerHour: p.rate, extraFees: 0, discount: 0,
+        guestCount: p.guests, guestFee: guestFee, guest2Name: p.guest2,
+        customerAge: age,
         totalBilled: subtotal, amountPaid: 0,
         paymentMethod: method, paymentStatus: 'belum_dibayar',
         status: 'active', paidAtCheckIn: paidNow,
@@ -392,6 +493,7 @@
     });
     SF.setBookings(SF.getBookings().concat([{
       id: bookingId, mainCustomer: name, mainPhone: phone,
+      mainAge: age, ktpName: pendingGroupKtp.name, ktpData: pendingGroupKtp.dataUrl,
       createdAt: now, status: 'active',
       staffName: (SF.currentUser() || {}).name || 'Staff',
       note: note, roomIds: newTxns.map(function (t) { return t.roomId; })
@@ -425,9 +527,17 @@
     var lateMs = now - txn.estimatedCheckOutAt;
     var otHours = lateMs > 0 ? Math.ceil(lateMs / 3600000) : 0;
     var otFee = Math.round(otHours * rate);
+    var guestFee = Number(txn.guestFee) || 0;
     var base = Math.max(0, Math.round((txn.durationHours || 0) * rate) - (txn.discount || 0));
-    var final = base + otFee;
+    var final = base + otFee + guestFee;
     var due = final - (txn.amountPaid || 0);
+
+    var ktp = txn.ktpData;
+    var ktpName = txn.ktpName;
+    if (!ktp && txn.bookingId) {
+      var bk = SF.getBookings().find(function (x) { return x.id === txn.bookingId; });
+      if (bk) { ktp = bk.ktpData; ktpName = bk.ktpName; }
+    }
 
     var methods = SF.PAYMENT_METHODS.map(function (m) {
       return '<option value="' + m.id + '"' + (m.id === txn.paymentMethod ? ' selected' : '') + '>' + m.label + '</option>';
@@ -437,7 +547,7 @@
     if (due > 0) {
       paymentSection =
         '<div class="form-row">' +
-          '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="co-method">' + methods + '</select></div>' +
+          '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="co-method" onchange="StayFlow.toggleQrisBox(this)">' + methods + '</select></div>' +
           '<div class="field"><label class="label">Uang Diterima (Rp)</label>' +
           '<input class="input" id="co-received" type="number" min="0" step="1000" value="' + due + '" oninput="recalcCheckOut()" /></div>' +
         '</div>' +
@@ -448,7 +558,7 @@
         '<p class="hint">' + SF.icon('info', 12) + ' Kembalian dicatat otomatis sebagai pengembalian dana.</p>';
     } else {
       paymentSection =
-        '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="co-method">' + methods + '</select></div>' +
+        '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="co-method" onchange="StayFlow.toggleQrisBox(this)">' + methods + '</select></div>' +
         '<div class="field-static"><span class="fs-label">Status</span><span class="fs-value" style="color:var(--green)">Sudah lunas — tidak ada tagihan tambahan</span></div>';
     }
 
@@ -466,13 +576,21 @@
           '<div class="field-static"><span class="fs-label">Durasi Sewa</span><span class="fs-value">' + txn.durationHours + ' jam × ' + SF.fmtIDR(rate) + '</span></div>' +
         '</div>' +
         '<div class="field-static">' +
+          '<span class="fs-label">Jumlah Tamu</span>' +
+          '<span class="fs-value">' + (Number(txn.guestCount) || 1) + ' tamu' + (guestFee > 0 ? ' — biaya tambahan ' + SF.fmtIDR(guestFee) : '') + '</span>' +
+        '</div>' +
+        (txn.guest2Name ? '<div class="field-static"><span class="fs-label">Tamu Kedua</span><span class="fs-value">' + SF.esc(txn.guest2Name) + '</span></div>' : '') +
+        (txn.customerAge ? '<div class="field-static"><span class="fs-label">Umur</span><span class="fs-value">' + txn.customerAge + ' tahun</span></div>' : '') +
+        (ktp ? '<div class="field-static"><span class="fs-label">Foto KTP</span><span class="fs-value">' + ktpThumb(ktp) + (ktpName ? '<div class="small muted" style="margin-top:4px">' + SF.esc(ktpName) + '</div>' : '') + '</span></div>' : '') +
+        '<div class="field-static">' +
           '<span class="fs-label">Overtime</span>' +
           '<span class="fs-value">' + (otHours > 0 ? otHours + ' jam — ' + SF.fmtIDR(otFee) : 'Tidak ada (tepat waktu)') + '</span>' +
         '</div>' +
         '<div class="field-static"><span class="fs-label">Total Tagihan Akhir</span><span class="fs-value" id="co-total" style="color:var(--primary)">' + SF.fmtIDR(final) + '</span></div>' +
         '<div class="field-static"><span class="fs-label">Sudah Dibayar</span><span class="fs-value">' + SF.fmtIDR(txn.amountPaid || 0) + '</span></div>' +
         (due > 0 ? '<div class="field-static"><span class="fs-label">Sisa Tagihan</span><span class="fs-value" style="color:var(--red)">' + SF.fmtIDR(due) + '</span></div>' : '') +
-        paymentSection,
+        paymentSection +
+        SF.qrisBoxHtml(),
       footer:
         '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
         '<button class="btn btn-success" onclick="confirmCheckOut(\'' + id + '\')">' + SF.icon('logout') + ' Konfirmasi Check-out</button>'
@@ -505,8 +623,9 @@
     var lateMs = now - txn.estimatedCheckOutAt;
     var otHours = lateMs > 0 ? Math.ceil(lateMs / 3600000) : 0;
     var otFee = Math.round(otHours * rate);
+    var guestFee = Number(txn.guestFee) || 0;
     var base = Math.max(0, Math.round((txn.durationHours || 0) * rate) - (txn.discount || 0));
-    var final = base + otFee;
+    var final = base + otFee + guestFee;
     var due = final - (txn.amountPaid || 0);
 
     var received = 0;
@@ -585,7 +704,10 @@
       ['Estimasi Check-out', SF.fmtDateTime(txn.estimatedCheckOutAt)],
       ['Check-out Aktual', txn.checkOutAt ? SF.fmtDateTime(txn.checkOutAt) : '-'],
       ['Durasi Sewa', txn.durationHours + ' jam × ' + SF.fmtIDR(txn.pricePerHour)],
+      ['Jumlah Tamu', (Number(txn.guestCount) || 1) + ' tamu'],
+      ['Umur', txn.customerAge ? txn.customerAge + ' tahun' : '-'],
       ['Biaya Sewa', SF.fmtIDR(Math.round((txn.durationHours || 0) * (txn.pricePerHour || 0)))],
+      ['Biaya Tamu Tambahan', (Number(txn.guestFee) || 0) > 0 ? SF.fmtIDR(txn.guestFee) : 'Rp 0'],
       ['Overtime', txn.extraFees ? SF.fmtIDR(txn.extraFees) : 'Rp 0'],
       ['Diskon', txn.discount ? '-' + SF.fmtIDR(txn.discount) : 'Rp 0'],
       ['Total Tagihan', SF.fmtIDR(txn.totalBilled)],
@@ -594,6 +716,7 @@
       ['Sudah Dibayar', SF.fmtIDR(txn.amountPaid || 0)]
     ];
     var refunded = SF.txnRefunded(txn.id);
+    if (txn.guest2Name) rows.push(['Tamu Kedua', txn.guest2Name]);
     if (refunded) rows.push(['Pengembalian Dana', SF.fmtIDR(refunded)]);
     var rowHtml = rows.map(function (r) {
       return '<div class="r-row"><span>' + SF.esc(r[0]) + '</span><span style="font-weight:600">' + SF.esc(r[1]) + '</span></div>';
@@ -637,6 +760,7 @@
   }
 
   function roomToggleMaintenance(id) {
+    if (!SF.isAdmin()) { SF.toast('Hanya Admin yang dapat mengubah status maintenance', 'error'); return; }
     var room = SF.getRooms().find(function (r) { return r.id === id; });
     if (!room) return;
     if (room.status === 'occupied' || room.status === 'cleaning') { SF.toast('Tidak dapat mengubah status kamar ini saat ini', 'warning'); return; }
@@ -729,11 +853,13 @@
     if (done !== HK_ITEMS.length) { SF.toast('Selesaikan semua checklist terlebih dahulu (' + done + '/' + HK_ITEMS.length + ')', 'warning'); return; }
     var finishedAt = Date.now();
     var startedAt = hk.startedAt || finishedAt;
+    var cleanedById = (SF.currentUser() || {}).id || null;
     updateRoom(id, function (r) {
       r.status = 'available';
       r.housekeeping = null;
       r.cleaningHistory = (r.cleaningHistory || []).concat([{
-        cleanedBy: hk.startedBy || 'Staff', startedAt: startedAt, finishedAt: finishedAt,
+        cleanedBy: hk.startedBy || 'Staff', cleanedById: cleanedById,
+        startedAt: startedAt, finishedAt: finishedAt,
         minutes: Math.max(1, Math.round((finishedAt - startedAt) / 60000))
       }]);
     });
@@ -876,7 +1002,7 @@
       actions += '<button class="btn btn-ghost btn-sm" onclick="openCleaningChecklist(\'' + room.id + '\')">' + SF.icon('check', 14) + ' Checklist</button>';
       actions += '<button class="btn btn-success btn-sm" onclick="openCleaningChecklist(\'' + room.id + '\')">' + SF.icon('checkCircle', 14) + ' Selesaikan</button>';
     }
-    if (room.status === 'available' || room.status === 'needs_cleaning') {
+    if (SF.isAdmin() && (room.status === 'available' || room.status === 'needs_cleaning')) {
       actions += '<button class="btn btn-amber btn-sm" onclick="roomToggleMaintenance(\'' + room.id + '\')" title="' + (room.status === 'maintenance' ? 'Tandai tersedia' : 'Tandai maintenance') + '">' + SF.icon('sliders', 14) + '</button>';
     }
     actions += '<button class="btn btn-ghost btn-sm" onclick="roomShowHistory(\'' + room.id + '\')" title="Riwayat">' + SF.icon('clock', 14) + '</button>';
@@ -960,6 +1086,7 @@
   SF.registerView('rooms', {
     title: 'Manajemen Kamar',
     subtitle: 'Kelola kamar, check-in, check-out, dan riwayat',
+    eyebrow: 'Operasional',
     render: render
   });
 

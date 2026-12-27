@@ -76,7 +76,7 @@
     return '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Aksi Cepat</div><div class="card-sub">Pintasan operasional</div></div></div>' +
       '<div class="card-body">' +
-        '<div class="grid grid-2" style="gap:10px">' +
+        '<div class="grid grid-2 qa-grid">' +
           '<button class="btn btn-primary" onclick="StayFlow.navigate(\'rooms\')">' + SF.icon('bed') + ' Kelola Kamar</button>' +
           '<button class="btn btn-soft" onclick="StayFlow.navigate(\'transactions\')">' + SF.icon('banknote') + ' Proses Pembayaran</button>' +
           '<button class="btn btn-ghost" onclick="StayFlow.navigate(\'bookings\')">' + SF.icon('users') + ' Reservasi Grup</button>' +
@@ -130,6 +130,8 @@
   SF.registerView('staff', {
     title: 'Dashboard Staff',
     subtitle: 'Ringkasan operasional untuk staff',
+    eyebrow: 'Operasional Staff',
+    staffOnly: true,
     render: render
   });
 })();

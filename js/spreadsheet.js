@@ -179,6 +179,7 @@
   SF.registerView('integrations', {
     title: 'Integrasi',
     subtitle: 'Hubungan WhatsApp, Website, dan Spreadsheet',
+    eyebrow: 'Integrasi',
     staffBlocked: true,
     render: render
   });

@@ -6,7 +6,7 @@
   'use strict';
 
   var SF = window.StayFlow;
-  var ACCENTS = ['#2563eb', '#0ea5e9', '#7c3aed', '#16a34a', '#ea580c', '#dc2626'];
+  var ACCENTS = ['#0f6b54', '#3b82c4', '#6d5ae0', '#1b9e6e', '#c27308', '#d92d20'];
 
   /* ---------- Simpan pengaturan ---------- */
   function saveSettings() {
@@ -93,10 +93,74 @@
     });
   }
 
+  /* ---------- Cabang / lokasi ---------- */
+  function branchesCard() {
+    var branches = SF.getBranches();
+    var active = SF.activeBranchId();
+    var rows = branches.map(function (b) {
+      var isActive = b.id === active;
+      return '<div class="settings-row">' +
+        '<div><div class="settings-row-title">' + SF.esc(b.name) + (isActive ? ' <span class="badge badge-green"><span class="dot"></span>Aktif</span>' : '') + '</div>' +
+        '<div class="settings-row-desc">' + SF.esc(b.address || '-') + '</div></div>' +
+        '<div class="flex wrap">' +
+        '<button class="btn btn-ghost btn-sm" onclick="openBranchModal(\'' + SF.esc(b.id) + '\')" title="Edit">' + SF.icon('edit', 14) + '</button>' +
+        '<button class="btn btn-danger-soft btn-sm" onclick="removeBranch(\'' + SF.esc(b.id) + '\')">' + SF.icon('trash', 14) + '</button>' +
+        '</div></div>';
+    }).join('');
+    return '<div class="card">' +
+      '<div class="card-head"><div><div class="card-title">Cabang / Lokasi</div><div class="card-sub">Kelola unit atau buka cabang baru — data tiap cabang terpisah</div></div>' +
+      '<button class="btn btn-primary btn-sm" onclick="openBranchModal()">' + SF.icon('plus', 14) + ' Tambah Cabang</button></div>' +
+      '<div class="card-body" style="padding:8px 20px">' + rows +
+      '<p class="hint mt-16">' + SF.icon('info', 12) + ' Kamar, transaksi, kas, dan WhatsApp dipisah per cabang. Pindah cabang lewat dropdown di pojok kanan atas.</p>' +
+      '</div></div>';
+  }
+
+  function openBranchModal(id) {
+    var b = id ? SF.getBranches().find(function (x) { return x.id === id; }) : null;
+    SF.openModal({
+      title: b ? 'Edit Cabang — ' + b.name : 'Tambah Cabang Baru',
+      body:
+        '<div class="field"><label class="label">Nama Cabang <span class="req">*</span></label>' +
+        '<input class="input" id="branch-name" placeholder="Contoh: Apartemen Cabang Selatan" value="' + SF.esc(b ? b.name : '') + '" /></div>' +
+        '<div class="field"><label class="label">Alamat</label>' +
+        '<input class="input" id="branch-address" placeholder="Alamat lokasi" value="' + SF.esc(b ? b.address : '') + '" /></div>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitBranch(\'' + (b ? SF.esc(b.id) : '') + '\')">' + SF.icon('check') + ' Simpan</button>'
+    });
+  }
+
+  function submitBranch(id) {
+    var name = (document.getElementById('branch-name').value || '').trim();
+    var address = (document.getElementById('branch-address').value || '').trim();
+    var res = id ? SF.updateBranch(id, name, address) : SF.addBranch(name, address);
+    if (!res.ok) { SF.toast(res.message, 'error'); return; }
+    SF.closeModal();
+    if (!id) {
+      SF.toast('Cabang baru dibuat', 'success');
+      SF.switchBranch(res.branch.id);
+    } else {
+      SF.toast('Cabang diperbarui', 'success');
+      SF.refresh();
+      SF.updateBadges();
+    }
+  }
+
+  function removeBranch(id) {
+    var res = SF.deleteBranch(id);
+    if (!res.ok) { SF.toast(res.message, 'error'); return; }
+    SF.toast('Cabang dihapus', 'success');
+    SF.refresh();
+    SF.updateBadges();
+  }
+
   /* ---------- Reset data demo ---------- */
   function resetDemo() {
     SF.confirmDialog('Reset seluruh data ke kondisi awal (data demo)? Semua perubahan Anda akan hilang.', function () {
       Object.keys(SF.KEYS).forEach(function (k) { SF.store.remove(SF.KEYS[k]); });
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('br_') === 0) localStorage.removeItem(k); });
+      SF.setBranches([{ id: 'default', name: 'Cabang Utama', address: '', createdAt: Date.now() }]);
+      localStorage.setItem(SF.KEYS.activeBranch, 'default');
       SF.seedData();
       SF.applyTheme();
       SF.toast('Data berhasil di-reset', 'success');
@@ -158,7 +222,7 @@
     var app = s.appearance || {};
     var dark = app.theme === 'dark';
     var swatches = ACCENTS.map(function (c) {
-      return '<button class="swatch' + ((app.accent || '#2563eb') === c ? ' active' : '') + '" style="background:' + c + '" onclick="setAccentLive(\'' + c + '\')" title="' + c + '"></button>';
+      return '<button class="swatch' + ((app.accent || '#0f6b54') === c ? ' active' : '') + '" style="background:' + c + '" onclick="setAccentLive(\'' + c + '\')" title="' + c + '"></button>';
     }).join('');
     return '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Tampilan</div><div class="card-sub">Tema dan warna aksen aplikasi</div></div></div>' +
@@ -198,13 +262,18 @@
       return '<div class="settings-row">' +
         '<div><div class="settings-row-title">Tipe ' + SF.esc(t) + '</div>' +
         '<div class="settings-row-desc">Harga dasar per jam untuk kamar tipe ini</div></div>' +
-        '<input class="input rate-input" data-type="' + SF.esc(t) + '" type="number" min="0" step="1000" value="' + (Number(rates[t]) || 0) + '" style="width:150px" />' +
+        '<input class="input input-num rate-input" data-type="' + SF.esc(t) + '" type="number" min="0" step="1000" value="' + (Number(rates[t]) || 0) + '" />' +
       '</div>';
     }).join('');
     return '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Tarif Kamar per Jam</div><div class="card-sub">Harga dasar kamar mengikuti tarif di sini</div></div>' +
       '<button class="btn btn-primary btn-sm" onclick="saveRoomRates()">' + SF.icon('check', 14) + ' Simpan Tarif</button></div>' +
       '<div class="card-body" style="padding:8px 20px">' + rows +
+      '<div class="settings-row">' +
+        '<div><div class="settings-row-title">Biaya Tamu Tambahan</div>' +
+        '<div class="settings-row-desc">Dikenakan sekali per tamu tambahan (tamu ke-2 dan seterusnya), di luar tarif per jam. Isi 0 bila gratis.</div></div>' +
+        '<input class="input input-num" id="guest-fee-input" type="number" min="0" step="1000" value="' + (Number(s.guestFee) || 0) + '" />' +
+      '</div>' +
       '<p class="hint mt-16">' + SF.icon('info', 12) + ' Tarif khusus per kamar bisa diatur lewat tombol Edit pada kartu kamar.</p>' +
       '</div>' +
     '</div>';
@@ -216,6 +285,8 @@
     document.querySelectorAll('.rate-input').forEach(function (el) {
       s.roomRates[el.getAttribute('data-type')] = Math.max(0, parseFloat(el.value) || 0);
     });
+    var gf = document.getElementById('guest-fee-input');
+    if (gf) s.guestFee = Math.max(0, parseFloat(gf.value) || 0);
     SF.setSettings(s);
     SF.toast('Tarif kamar berhasil disimpan', 'success');
     SF.logActivity('Tarif kamar diperbarui oleh ' + ((SF.currentUser() || {}).name || 'Admin'), 'info');
@@ -368,6 +439,7 @@
     '<div class="grid grid-2 section-gap">' + notificationsCard(s) + appearanceCard(s) + '</div>' +
     '<div class="grid grid-2 section-gap">' + ratesCard(s) + usersCard() + '</div>' +
     '<div class="section-gap">' + operationalCard(s) + '</div>' +
+    '<div class="section-gap">' + branchesCard() + '</div>' +
     '<div class="section-gap">' + waTemplatesCard(s) + '</div>' +
     '<div class="section-gap">' + dangerCard() + '</div>';
   }
@@ -375,6 +447,7 @@
   SF.registerView('settings', {
     title: 'Pengaturan',
     subtitle: 'Konfigurasi bisnis dan preferensi aplikasi',
+    eyebrow: 'Konfigurasi',
     adminOnly: true,
     render: render
   });
@@ -391,4 +464,7 @@
   window.submitStaff = submitStaff;
   window.deleteStaff = deleteStaff;
   window.setAllowExpenses = setAllowExpenses;
+  window.openBranchModal = openBranchModal;
+  window.submitBranch = submitBranch;
+  window.removeBranch = removeBranch;
 })();

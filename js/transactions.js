@@ -8,6 +8,7 @@
 
   var SF = window.StayFlow;
   var trState = { q: '', status: '', mine: false };
+  var trDefaultedFor = null;
 
   function txns() {
     return SF.getTransactions().slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
@@ -49,7 +50,7 @@
         '<td class="mono small">' + SF.esc(t.id) + '</td>' +
         '<td>' + SF.fmtDate(t.createdAt) + '<div class="cell-sub">' + SF.fmtTime(t.createdAt) + '</div></td>' +
         '<td class="cell-main">Kamar ' + SF.esc(t.roomNumber) + '</td>' +
-        '<td>' + SF.esc(t.customerName) + '</td>' +
+        '<td>' + SF.esc(t.customerName) + ((Number(t.guestCount) || 1) > 1 || t.guest2Name ? '<div class="cell-sub">' + (Number(t.guestCount) || 1) + ' tamu' + (t.guest2Name ? ' · ' + SF.esc(t.guest2Name) : '') + '</div>' : '') + '</td>' +
         '<td>' + SF.esc(t.staffName) + '</td>' +
         '<td class="mono text-right">' + SF.fmtIDR(t.totalBilled) + '</td>' +
         '<td class="mono text-right">' + SF.fmtIDR(t.amountPaid || 0) + '</td>' +
@@ -83,8 +84,9 @@
         '<div class="form-row">' +
           '<div class="field"><label class="label">Jumlah Diterima (Rp)</label>' +
           '<input class="input" id="pay-amount" type="number" min="0" step="1000" value="' + remaining + '" oninput="recalcPayment()" /></div>' +
-          '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="pay-method">' + methods + '</select></div>' +
+          '<div class="field"><label class="label">Metode Pembayaran</label><select class="select" id="pay-method" onchange="StayFlow.toggleQrisBox(this)">' + methods + '</select></div>' +
         '</div>' +
+        SF.qrisBoxHtml() +
         '<div class="field-static"><span class="fs-label">Kembalian</span><span class="fs-value" id="pay-change">' + SF.fmtIDR(0) + '</span></div>' +
         '<p class="hint">' + SF.icon('info', 12) + ' Simulasi pembayaran (LocalStorage) — bukan pembayaran terverifikasi bank/payment gateway.</p>',
       footer:
@@ -143,6 +145,11 @@
       (t.paidLog || []).forEach(function (p) { if (SF.isToday(p.at)) receivedToday += (Number(p.amount) || 0); });
     });
     var u = SF.currentUser();
+    // Default di-set sekali per user: staff melihat transaksinya sendiri, Admin melihat semua
+    if (u && trDefaultedFor !== u.id) {
+      trState.mine = u.role !== 'admin';
+      trDefaultedFor = u.id;
+    }
     var mine = txnAll.filter(function (t) { return t.staffName === (u ? u.name : ''); }).length;
 
     return '' +
@@ -189,6 +196,7 @@
   SF.registerView('transactions', {
     title: 'Transaksi',
     subtitle: 'Pembayaran & riwayat transaksi operasional',
+    eyebrow: 'Operasional',
     render: render,
     afterRender: afterRender
   });

@@ -322,7 +322,7 @@
       '<div class="card-head"><div><div class="card-title">Target Pelanggan</div><div class="card-sub">Segmen audiens untuk campaign</div></div></div>' +
       '<div class="card-body" style="padding:8px 20px">' + items +
         (SF.isAdmin()
-          ? '<div class="form-row mt-16" style="grid-template-columns:1fr auto;align-items:end">' +
+          ? '<div class="form-row mt-16 form-row-end">' +
             '<div class="field"><input class="input" id="segment-name" placeholder="Nama segmen baru..." /></div>' +
             '<div class="field"><button class="btn btn-primary" onclick="addSegment()">' + SF.icon('plus') + '</button></div>' +
             '</div>'
@@ -382,6 +382,7 @@
   SF.registerView('marketing', {
     title: 'Digital Marketing',
     subtitle: 'Otomasi pemasaran dengan simulasi AI',
+    eyebrow: 'Marketing',
     staffBlocked: true,
     render: render
   });

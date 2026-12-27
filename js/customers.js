@@ -119,7 +119,7 @@
     '</div>' +
     '<div class="card">' +
       '<div class="card-head"><div><div class="card-title">Daftar Pelanggan</div><div class="card-sub">Cari berdasarkan nama atau nomor WhatsApp</div></div>' +
-      '<div class="search-box" style="min-width:240px"><input class="input" id="cust-q" placeholder="Cari nama / nomor WhatsApp..." value="' + SF.esc(custQ) + '" /></div></div>' +
+      '<div class="search-box"><input class="input" id="cust-q" placeholder="Cari nama / nomor WhatsApp..." value="' + SF.esc(custQ) + '" /></div></div>' +
       '<div class="card-body no-pad">' +
         '<div class="table-wrap"><table class="table"><thead><tr>' +
           '<th>Nama</th><th>No. WhatsApp</th><th>Kunjungan</th><th>Total Transaksi</th><th>Sudah Dibayar</th><th>Kamar Terakhir</th><th>Catatan</th><th>Aksi</th>' +
@@ -138,6 +138,7 @@
   SF.registerView('customers', {
     title: 'Pelanggan',
     subtitle: 'Data pelanggan dari riwayat transaksi',
+    eyebrow: 'Data Pelanggan',
     render: render,
     afterRender: afterRender
   });

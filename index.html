@@ -68,6 +68,7 @@
         <a class="nav-item" data-view="whatsapp" data-role="owner" href="#whatsapp"><span class="nav-icon" data-icon="message"></span><span class="nav-label">WhatsApp</span><span class="nav-badge" id="chat-badge" hidden>0</span></a>
         <a class="nav-item" data-view="integrations" data-role="owner" href="#integrations"><span class="nav-icon" data-icon="link"></span><span class="nav-label">Integrasi</span></a>
         <a class="nav-item" data-view="finances" data-role="owner" href="#finances"><span class="nav-icon" data-icon="card"></span><span class="nav-label">Keuangan</span></a>
+        <a class="nav-item" data-view="payroll" data-role="owner" href="#payroll"><span class="nav-icon" data-icon="users"></span><span class="nav-label">Gaji Staff</span></a>
         <a class="nav-item" data-view="marketing" data-role="owner" href="#marketing"><span class="nav-icon" data-icon="megaphone"></span><span class="nav-label">Marketing AI</span></a>
         <a class="nav-item" data-view="customers" data-role="both" href="#customers"><span class="nav-icon" data-icon="users"></span><span class="nav-label">Pelanggan</span></a>
         <a class="nav-item" data-view="cash" data-role="both" href="#cash"><span class="nav-icon" data-icon="banknote"></span><span class="nav-label">Kas Shift</span></a>
@@ -92,10 +93,12 @@
       <header class="topbar">
         <button class="icon-btn menu-btn" data-action="open-sidebar" aria-label="Buka menu"><span data-icon="menu"></span></button>
         <div class="topbar-title">
+          <div class="page-eyebrow" id="page-eyebrow" hidden></div>
           <h1 class="page-title" id="page-title">Dashboard</h1>
           <span class="page-subtitle" id="page-subtitle">Ringkasan performa bisnis Anda</span>
         </div>
         <div class="topbar-actions">
+          <select class="select topbar-branch" id="branch-select" title="Pilih cabang" hidden></select>
           <button class="icon-btn" data-action="notify" aria-label="Notifikasi" title="Notifikasi"><span data-icon="bell"></span><span class="notif-count" id="notif-count" hidden>0</span></button>
           <div class="avatar sm" id="topbar-avatar">A</div>
         </div>
@@ -121,6 +124,7 @@
   <script src="js/cash.js"></script>
   <script src="js/marketing.js"></script>
   <script src="js/settings.js"></script>
+  <script src="js/payroll.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', function () { window.StayFlow.init(); });
   </script>

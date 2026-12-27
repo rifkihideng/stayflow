@@ -12,6 +12,22 @@
     menunggu: { label: 'Menunggu Pemeriksaan', cls: 'badge-amber' },
     selesai: { label: 'Shift Selesai', cls: 'badge-blue' }
   };
+  var EXPENSE_CATEGORIES = [
+    { id: 'umum', label: 'Umum' },
+    { id: 'air', label: 'Air' },
+    { id: 'listrik', label: 'Listrik' },
+    { id: 'lainnya', label: 'Lainnya' }
+  ];
+
+  function categoryBreakdown(sum) {
+    var rows = EXPENSE_CATEGORIES.map(function (c) {
+      var v = sum.byCategory[c.id] || 0;
+      if (!v) return '';
+      return '<div class="pay-row"><span class="pay-name">' + c.label + '</span><span class="pay-count"></span><span class="pay-amount">' + SF.fmtIDR(v) + '</span></div>';
+    }).join('');
+    if (!rows) return '';
+    return '<div class="settings-row-title mt-16">Rincian Pengeluaran</div>' + rows;
+  }
 
   function shifts() {
     return SF.getShifts().slice().sort(function (a, b) { return b.openedAt - a.openedAt; });
@@ -49,7 +65,10 @@
         '<div class="settings-row"><div class="settings-row-title">Kas seharusnya tersedia</div><strong style="color:var(--primary)">' + SF.fmtIDR(sum.expectedCash) + '</strong></div>' +
         (allowExpenses
           ? '<div class="divider"></div><div class="settings-row-title mb-16">Catat Pengeluaran Operasional</div>' +
-            '<div class="form-row" style="grid-template-columns:1fr 2fr auto;align-items:end">' +
+            '<div class="form-row form-row-spread">' +
+              '<div class="field"><select class="select" id="exp-category">' +
+                EXPENSE_CATEGORIES.map(function (c) { return '<option value="' + c.id + '">' + c.label + '</option>'; }).join('') +
+              '</select></div>' +
               '<div class="field"><input class="input" id="exp-amount" type="number" min="0" step="1000" placeholder="Jumlah (Rp)" /></div>' +
               '<div class="field"><input class="input" id="exp-note" placeholder="Keterangan pengeluaran" /></div>' +
               '<div class="field"><button class="btn btn-ghost" onclick="addExpense()">' + SF.icon('plus') + ' Tambah</button></div>' +
@@ -84,12 +103,14 @@
     if (!shift) { SF.toast('Mulai shift terlebih dahulu', 'warning'); return; }
     var amt = Math.max(0, parseFloat(document.getElementById('exp-amount').value) || 0);
     var note = (document.getElementById('exp-note').value || '').trim();
+    var catEl = document.getElementById('exp-category');
+    var category = catEl ? catEl.value : 'umum';
     if (!amt) { SF.toast('Isi jumlah pengeluaran', 'error'); return; }
     if (!note) { SF.toast('Isi keterangan pengeluaran', 'error'); return; }
     SF.setShifts(SF.getShifts().map(function (s) {
       if (s.id !== shift.id) return s;
       var copy = Object.assign({}, s);
-      copy.entries = (s.entries || []).concat([{ id: SF.uid('e'), kind: 'out', method: 'tunai', amount: amt, note: note, at: Date.now() }]);
+      copy.entries = (s.entries || []).concat([{ id: SF.uid('e'), kind: 'out', method: 'tunai', amount: amt, note: note, category: category, at: Date.now() }]);
       return copy;
     }));
     SF.logActivity('Mencatat pengeluaran ' + SF.fmtIDR(amt) + ' — ' + note, 'shift', u.name, { detail: shift.id });
@@ -115,6 +136,7 @@
         '<div class="field-static"><span class="fs-label">Saldo awal</span><span class="fs-value">' + SF.fmtIDR(shift.openingBalance) + '</span></div>' +
         '<div class="field-static"><span class="fs-label">Total pemasukan tunai</span><span class="fs-value" style="color:var(--green)">' + SF.fmtIDR(sum.cashIn) + '</span></div>' +
         '<div class="field-static"><span class="fs-label">Total pengeluaran</span><span class="fs-value" style="color:var(--red)">' + SF.fmtIDR(sum.expenses) + '</span></div>' +
+        categoryBreakdown(sum) +
         '<div class="field-static"><span class="fs-label">Kas yang seharusnya tersedia</span><span class="fs-value" id="cash-expected" style="color:var(--primary)">' + SF.fmtIDR(sum.expectedCash) + '</span></div>' +
         '<div class="field"><label class="label">Jumlah Uang Tunai Aktual (Rp) <span class="req">*</span></label>' +
         '<input class="input" id="cash-actual" type="number" min="0" step="1000" value="' + sum.expectedCash + '" oninput="recalcCash()" /></div>' +
@@ -231,6 +253,7 @@
         '<div class="settings-row"><div class="settings-row-title">Pemasukan tunai</div><strong style="color:var(--green)">' + SF.fmtIDR(sum.cashIn) + '</strong></div>' +
         '<div class="settings-row"><div class="settings-row-title">Pemasukan non-tunai</div><strong>' + SF.fmtIDR(sum.totalIn - sum.cashIn) + '</strong></div>' +
         '<div class="settings-row"><div class="settings-row-title">Pengeluaran</div><strong style="color:var(--red)">' + SF.fmtIDR(sum.expenses) + '</strong></div>' +
+        categoryBreakdown(sum) +
         '<div class="settings-row"><div class="settings-row-title">Kas seharusnya</div><strong style="color:var(--primary)">' + SF.fmtIDR(sum.expectedCash) + '</strong></div>' +
         '<div class="settings-row"><div class="settings-row-title">Kas aktual</div><strong>' + (s.actualCash !== null ? SF.fmtIDR(s.actualCash) : '-') + '</strong></div>' +
         '<div class="settings-row"><div class="settings-row-title">Selisih kas</div><strong style="color:' + ((s.diff || 0) !== 0 ? 'var(--amber)' : 'var(--green)') + '">' + (s.diff !== null ? SF.fmtIDR(s.diff) : '-') + '</strong></div>' +
@@ -251,6 +274,7 @@
   }
 
   function approveShift(id) {
+    if (!SF.isAdmin()) { SF.toast('Hanya Owner yang dapat memeriksa laporan shift', 'error'); return; }
     SF.confirmDialog('Tandai shift ini selesai diperiksa?', function () {
       SF.setShifts(SF.getShifts().map(function (s) {
         return s.id === id ? Object.assign({}, s, { status: 'selesai' }) : s;
@@ -285,6 +309,7 @@
   SF.registerView('cash', {
     title: 'Kas Shift',
     subtitle: 'Pengelolaan kas & laporan shift',
+    eyebrow: 'Kas',
     render: render
   });
 

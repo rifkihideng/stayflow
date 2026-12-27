@@ -10,6 +10,18 @@
   var waActiveChatId = null;
   var waSearchText = '';
 
+  var DEAL_STATUS = {
+    lead: { label: 'Lead', cls: 'badge-gray' },
+    dp: { label: 'DP Diterima', cls: 'badge-amber' },
+    closed: { label: 'Closing', cls: 'badge-green' },
+    lost: { label: 'Lost', cls: 'badge-red' }
+  };
+
+  function dealOf(chat) {
+    if (!chat.deal) chat.deal = { status: 'lead', dpTotal: 0, dpAt: null, dpMethod: null, closedAt: null };
+    return chat.deal;
+  }
+
   var SAMPLE_INCOMING = [
     'Apakah masih ada kamar kosong malam ini?',
     'Berapa harga kamar Suite per malam?',
@@ -49,6 +61,9 @@
     }
     if (t.indexOf('pembayaran') !== -1 || t.indexOf('qris') !== -1 || t.indexOf('bayar') !== -1) {
       return 'Kami menerima pembayaran via transfer bank, kartu kredit/debit, dan QRIS. 😊';
+    }
+    if (t.indexOf('dp') !== -1 || t.indexOf('booking') !== -1 || t.indexOf('pesan kamar') !== -1 || t.indexOf('sewa') !== -1) {
+      return 'Siap! Untuk mengunci kamar, cukup transfer DP sebesar 20% dari total sewa. Setelah DP masuk, saya catat dan konfirmasi booking Anda. Mau lanjut? 😊';
     }
     if (t.indexOf('tersedia') !== -1 || t.indexOf('kosong') !== -1 || t.indexOf('kamar') !== -1) {
       return 'Terima kasih sudah menghubungi StayFlow! Saya bantu cek ketersediaan kamar ya. Boleh tahu tanggal menginap yang Anda inginkan?';
@@ -98,7 +113,7 @@
   }
 
   function sourceTag(source, cost) {
-    var label = source === 'ai' ? 'AI' : source === 'auto' ? 'Auto' : 'Manual';
+    var label = source === 'ai' ? 'AI' : source === 'auto' ? 'Auto' : source === 'dp' ? 'DP' : source === 'close' ? 'Closing' : 'Manual';
     return '<span class="source-tag ' + source + '">' + label + '</span>';
   }
 
@@ -142,10 +157,24 @@
       return;
     }
     if (head) {
+      var deal = dealOf(chat);
+      var dMeta = DEAL_STATUS[deal.status] || DEAL_STATUS.lead;
+      var dealBtns = '';
+      if (deal.status !== 'closed' && deal.status !== 'lost') {
+        dealBtns = '<button class="btn btn-soft btn-sm" onclick="openDpModal()" title="Catat DP (uang muka)">' + SF.icon('banknote', 14) + ' DP</button>' +
+          '<button class="btn btn-success btn-sm" onclick="waMarkClosing()">' + SF.icon('check', 14) + ' Closing</button>' +
+          '<button class="btn btn-danger-soft btn-sm" onclick="waMarkLost()" title="Tandai lost">' + SF.icon('x', 14) + '</button>';
+      }
+      var dealInfo = deal.dpTotal > 0
+        ? '<div class="small muted">DP ' + SF.fmtIDR(deal.dpTotal) + (deal.dpAt ? ' · ' + SF.fmtDateTime(deal.dpAt) : '') + '</div>'
+        : '';
       head.innerHTML =
         '<div class="wa-contact-avatar">' + SF.esc(initials(chat.name)) + '</div>' +
-        '<div style="flex:1"><div style="font-weight:700">' + SF.esc(chat.name) + '</div><div class="small muted">' + SF.esc(chat.phone) + '</div></div>' +
-        '<button class="btn btn-soft btn-sm" onclick="waSimulateIncoming()" title="Simulasikan pesan masuk">' + SF.icon('zap', 14) + ' Simulasi Pesan</button>';
+        '<div style="flex:1;min-width:0"><div style="font-weight:700">' + SF.esc(chat.name) +
+        ' <span class="badge ' + dMeta.cls + '">' + dMeta.label + '</span></div>' +
+        '<div class="small muted">' + SF.esc(chat.phone) + '</div>' + dealInfo + '</div>' +
+        '<div class="flex wrap" style="gap:6px">' + dealBtns +
+        '<button class="btn btn-soft btn-sm" onclick="waSimulateIncoming()" title="Simulasikan pesan masuk">' + SF.icon('zap', 14) + ' Simulasi</button></div>';
     }
     if (!chat.messages || !chat.messages.length) {
       box.innerHTML = '<div class="empty"><div class="empty-icon">' + SF.icon('message') + '</div><div class="empty-title">Belum ada pesan</div><div class="empty-sub">Kirim pesan pertama atau klik "Simulasi Pesan".</div></div>';
@@ -248,6 +277,76 @@
       SF.toast(reply.source === 'ai' ? 'Auto-reply dengan AI terkirim' : 'Auto-reply berdasarkan keyword terkirim', 'success');
       if (reply.source === 'ai') SF.logActivity('Auto-reply AI ke ' + chat.name, 'ai');
     }
+  }
+
+  /* ---------- DP & closing dari chat ---------- */
+  function openDpModal() {
+    var chat = activeChat();
+    if (!chat) { SF.toast('Pilih percakapan terlebih dahulu', 'warning'); return; }
+    var methods = SF.PAYMENT_METHODS.map(function (m) { return '<option value="' + m.id + '">' + m.label + '</option>'; }).join('');
+    SF.openModal({
+      title: 'Catat DP — ' + chat.name,
+      body:
+        '<div class="field"><label class="label">Nominal DP (Rp) <span class="req">*</span></label>' +
+        '<input class="input" id="dp-amount" type="number" min="0" step="1000" placeholder="Contoh: 100000" /></div>' +
+        '<div class="field"><label class="label">Metode Pembayaran</label>' +
+        '<select class="select" id="dp-method">' + methods + '</select></div>',
+      footer:
+        '<button class="btn btn-ghost" onclick="StayFlow.closeModal()">Batal</button>' +
+        '<button class="btn btn-primary" onclick="submitDp()">' + SF.icon('check') + ' Catat DP</button>'
+    });
+    setTimeout(function () { var el = document.getElementById('dp-amount'); if (el) el.focus(); }, 50);
+  }
+
+  function submitDp() {
+    var chat = activeChat();
+    if (!chat) { SF.toast('Pilih percakapan terlebih dahulu', 'warning'); return; }
+    var amt = Math.max(0, Math.round(parseFloat(document.getElementById('dp-amount').value) || 0));
+    var method = document.getElementById('dp-method').value;
+    if (!amt) { SF.toast('Isi nominal DP yang valid', 'error'); return; }
+    updateChat(chat.id, function (c) {
+      var d = dealOf(c);
+      d.status = 'dp';
+      d.dpTotal = (d.dpTotal || 0) + amt;
+      d.dpAt = Date.now();
+      d.dpMethod = method;
+      c.deal = d;
+      c.messages.push({ id: SF.uid('m'), from: 'me', text: 'DP ' + SF.fmtIDR(amt) + ' diterima via ' + SF.methodLabel(method) + '. Terima kasih, booking Anda kami proses. 🙏', source: 'dp', time: Date.now() });
+    });
+    SF.closeModal();
+    SF.logActivity('DP ' + SF.fmtIDR(amt) + ' diterima dari ' + chat.name + ' (' + chat.phone + ')', 'whatsapp');
+    SF.toast('DP ' + SF.fmtIDR(amt) + ' dicatat', 'success');
+    SF.refresh();
+  }
+
+  function waMarkClosing() {
+    var chat = activeChat();
+    if (!chat) return;
+    updateChat(chat.id, function (c) {
+      var d = dealOf(c);
+      d.status = 'closed';
+      d.closedAt = Date.now();
+      c.deal = d;
+      c.messages.push({ id: SF.uid('m'), from: 'me', text: 'Closing! Booking ' + c.name + ' dikunci. Terima kasih sudah memilih StayFlow. 🎉', source: 'close', time: Date.now() });
+    });
+    SF.logActivity('Closing deal — ' + chat.name + ' (' + chat.phone + ')', 'whatsapp');
+    SF.toast('Deal ditandai closing', 'success');
+    SF.refresh();
+  }
+
+  function waMarkLost() {
+    var chat = activeChat();
+    if (!chat) return;
+    updateChat(chat.id, function (c) {
+      var d = dealOf(c);
+      d.status = 'lost';
+      d.closedAt = Date.now();
+      c.deal = d;
+      c.messages.push({ id: SF.uid('m'), from: 'me', text: 'Follow-up ditutup — lead ditandai lost.', source: 'close', time: Date.now() });
+    });
+    SF.logActivity('Lead ditandai lost — ' + chat.name, 'whatsapp');
+    SF.toast('Lead ditandai lost', 'primary');
+    SF.refresh();
   }
 
   function waKeyHandler(e) {
@@ -395,7 +494,7 @@
         '<span class="badge badge-purple">' + SF.icon('sparkles', 11) + ' AI Simulasi</span></div>' +
         '<div class="card-body">' +
           (SF.isAdmin()
-            ? '<div class="form-row" style="grid-template-columns: 1fr auto;align-items:end">' +
+            ? '<div class="form-row form-row-end">' +
               '<div class="field"><label class="label">Tarif AI per Chat (Rp)</label><input class="input" id="ai-rate-input" type="number" min="0" value="' + rate + '" /></div>' +
               '<div class="field"><button class="btn btn-primary" onclick="saveAIRate()">' + SF.icon('check') + ' Simpan</button></div>' +
               '</div>'
@@ -416,8 +515,8 @@
       '<div class="card-head"><div><div class="card-title">Simulasi Percakapan WhatsApp</div><div class="card-sub">Uji balasan manual, otomatis, dan AI tanpa API sungguhan</div></div>' +
         '<button class="btn btn-soft" onclick="openNewChat()">' + SF.icon('plus') + ' Percakapan Baru</button></div>' +
       '<div class="card-body no-pad">' +
-        '<div class="wa-layout" style="gap:0">' +
-          '<div class="wa-sidebar-card" style="border-right:1px solid var(--border)">' +
+        '<div class="wa-layout wa-layout-flush">' +
+          '<div class="wa-sidebar-card wa-sidebar-bordered">' +
             '<div class="wa-search"><input class="input" placeholder="Cari kontak..." oninput="waSearch(this)" value="' + SF.esc(waSearchText) + '" /></div>' +
             '<div class="wa-list" id="wa-list"></div>' +
           '</div>' +
@@ -459,6 +558,7 @@
   SF.registerView('whatsapp', {
     title: 'WhatsApp Management',
     subtitle: 'Integrasi, balasan otomatis, AI, dan simulasi percakapan',
+    eyebrow: 'Komunikasi',
     staffBlocked: true,
     render: render,
     afterRender: afterRender
@@ -471,6 +571,10 @@
   window.waSendManual = waSendManual;
   window.waSendAI = waSendAI;
   window.waSimulateIncoming = waSimulateIncoming;
+  window.openDpModal = openDpModal;
+  window.submitDp = submitDp;
+  window.waMarkClosing = waMarkClosing;
+  window.waMarkLost = waMarkLost;
   window.waKeyHandler = waKeyHandler;
   window.waSearch = waSearch;
   window.openRuleModal = openRuleModal;

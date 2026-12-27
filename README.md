@@ -3,7 +3,7 @@
 Prototype sistem manajemen bisnis properti: kelola kamar, WhatsApp, spreadsheet, dan digital marketing otomatis berbantuan AI.
 
 - Teknologi: HTML5, CSS3, JavaScript Vanilla, LocalStorage — tanpa backend & tanpa framework
-- Fitur: manajemen kamar (check-in/out, maintenance, riwayat), WhatsApp management (auto-reply, AI, simulasi percakapan), integrasi spreadsheet (ekspor CSV, simulasi sinkronisasi), marketing AI (generator konten, campaign), login + role (Admin/Staff)
+- Fitur: manajemen kamar (check-in/out, maintenance, riwayat), WhatsApp management (auto-reply, AI, simulasi percakapan, DP & closing), integrasi spreadsheet (ekspor CSV, simulasi sinkronisasi), marketing AI (generator konten, campaign), login + role (Admin/Staff), multi-cabang, gaji staff, pencatatan identitas (umur + foto KTP)
 
 ## Menjalankan
 
@@ -34,11 +34,26 @@ Staff memulai shift dengan saldo awal; pemasukan (Tunai/QRIS/Transfer/E-wallet) 
 ### Notifikasi & Aktivitas
 Ikon lonceng menampilkan notifikasi operasional otomatis (check-out mendekati/terlambat, antrean housekeeping, tagihan belum lunas, maintenance, laporan shift). Semua aktivitas staff tercatat di log (staff, jenis, data, waktu, nomor kamar) dan tidak dapat dihapus oleh Staff.
 
+### Identitas Tamu (Umur & Foto KTP)
+Form check-in (tunggal & grup) mewajibkan **nama lengkap, umur, dan upload foto KTP**. Foto dikompresi otomatis di sisi klien (canvas → JPEG) agar muat di LocalStorage, lalu disimpan pada transaksi (atau booking untuk reservasi grup). Umur & foto KTP tampil di modal check-out, struk, dan detail reservasi grup.
+
+### Multi-Cabang / Multi-Lokasi
+Owner dapat membuka **cabang baru** (Pengaturan → Cabang / Lokasi) dan berpindah antar cabang lewat dropdown di pojok kanan atas. Setiap cabang punya **data terpisah**: kamar, transaksi, reservasi, kas shift, dan WhatsApp. Data lama otomatis dimigrasikan ke cabang utama saat fitur pertama kali aktif.
+
+### Gaji Staff (Payroll)
+Halaman **Gaji Staff** (khusus Owner) menghitung gaji dengan skema fleksibel: **harian**, **per-shift**, **fee per kamar dibersihkan**, atau **on-call**. Satuan kerja dihitung otomatis dari laporan kas shift yang sudah diperiksa Owner dan riwayat housekeeping, lalu dicatat sebagai pembayaran (atau catatan manual untuk bonus/potongan).
+
+### Pengeluaran Air & Listrik
+Pencatatan pengeluaran operasional di **Kas Shift** kini memakai kategori (Umum, Air, Listrik, Lainnya). Rincian per kategori tampil di laporan penutupan shift dan detail shift Owner, sehingga biaya air/listrik harian mudah dipantau.
+
+### DP & Closing di WhatsApp
+Simulasi chat WhatsApp kini punya alur **DP → Closing → Lost**: Owner mencatat DP (uang muka), menandai closing saat deal terkunci, atau lost. Status deal tampil sebagai badge di header chat, dan DP tercatat di percakapan + log aktivitas.
+
 ## Reservasi Grup (Multi-Room Booking)
 
 Satu **Booking ID** (`RSV-YYYYMMDD-XXX`) dapat memuat beberapa kamar, tiap kamar punya **ID transaksi sendiri** (`TRX-...`), penghuni, durasi, harga, estimasi & check-out aktual masing-masing.
 
-- **Pemilihan banyak kamar** di form *Reservasi Grup* (hanya kamar tersedia), dengan penghuni, durasi, harga, dan estimasi check-out per kamar — total dihitung otomatis.
+- **Pemilihan banyak kamar** di form *Reservasi Grup* (hanya kamar tersedia), dengan penghuni, jumlah tamu, durasi, harga, dan estimasi check-out per kamar — total dihitung otomatis. Biaya tamu tambahan dihitung per kamar sesuai jumlah tamunya.
 - **Pembayaran gabungan**: satu pembayaran (ID unik `PAY-YYYYMMDD-XXX`) dapat dialokasikan ke beberapa transaksi kamar. Validasi anti ganda: total alokasi ≤ nominal, alokasi per kamar ≤ sisa tagihan, dan pembayaran yang sama tidak bisa diproses dua kali. Pendapatan Owner dihitung dari alokasi sehingga **tidak dobel**.
 - **Check-out terpisah**: setiap kamar check-out sendiri-sendiri; overtime hanya menambah tagihan kamar yang terlambat.
 - **Pembatalan per kamar** tidak membatalkan seluruh reservasi; refund tercatat dengan nominal, alasan, waktu & staff.
@@ -50,8 +65,11 @@ Satu **Booking ID** (`RSV-YYYYMMDD-XXX`) dapat memuat beberapa kamar, tiap kamar
 Check-in otomatis membuat catatan transaksi (ID otomatis `TRX-YYYYMMDD-XXX`) yang terhubung ke kamar & pelanggan. Check-out **memperbarui transaksi yang sama** (tidak membuat duplikat) dengan: durasi aktual, biaya overtime (kelebihan dari estimasi), total tagihan akhir, dan pelunasan.
 
 - Total biaya = durasi sewa × harga per jam (tarif diatur Admin di **Pengaturan → Tarif Kamar**, bisa di-override per kamar via Edit kamar).
+- **Jumlah tamu & biaya tamu tambahan**: form check-in (tunggal & grup) mencatat jumlah tamu dan nama tamu kedua (opsional). Tamu ke-2 dan seterusnya dikenai biaya tambahan sesuai pengaturan **Pengaturan → Tarif Kamar → Biaya Tamu Tambahan** (isi 0 bila gratis). Biaya ini terpisah dari overtime dan tampil di struk, tabel keuangan, dan ekspor CSV.
+- **QRIS (simulasi)**: memilih metode QRIS di form pembayaran (check-in, check-out, transaksi, reservasi grup) menampilkan kode QR statis simulasi — bukan QR asli. Untuk QRIS sungguhan, hubungkan ke payment gateway atau n8n.
 - Pembayaran "Lunas" di check-in tidak ditagih ulang saat check-out — hanya selisih tambahan (overtime) atau pengembalian dana yang dihitung.
 - Halaman **Keuangan**: pendapatan hari ini/minggu/bulan, pendapatan per metode pembayaran, total transaksi, lunas/belum dibayar, biaya overtime, diskon, tabel transaksi dengan filter (tanggal, kamar, staff, metode, status), ekspor CSV, dan cetak laporan/struk.
+- Halaman **Transaksi** staff menampilkan transaksi miliknya secara default (bisa dimatikan lewat toggle *Transaksi Saya*); Admin melihat seluruh transaksi.
 - **Omzet (tagihan) dipisah dari kas diterima** — transaksi belum lunas tidak dihitung sebagai pendapatan yang sudah masuk.
 
 ### Hak Akses
@@ -65,6 +83,7 @@ Check-in otomatis membuat catatan transaksi (ID otomatis `TRX-YYYYMMDD-XXX`) yan
 | Rekap per staff, laporan kas & housekeeping | ✅ | ❌ |
 | Check-in / Check-out                        | ✅ | ✅ |
 | Housekeeping (mulai, checklist, selesai)    | ✅ | ✅ |
+| Tandai kamar maintenance                    | ✅ | ❌ |
 | Kas shift & laporan shift                   | ✅ | ✅ (shift sendiri) |
 | Proses pembayaran & cetak struk             | ✅ | ✅ |
 | Lihat transaksi operasional & pelanggan     | ✅ | ✅ |

@@ -173,6 +173,7 @@
     tbody.innerHTML = list.map(function (t) {
       var status = SF.PAYMENT_STATUS[t.paymentStatus] || SF.PAYMENT_STATUS.belum_dibayar;
       var ot = (Number(t.extraFees) || 0) > 0 ? ' <span class="ot-note">+OT ' + SF.fmtIDR(t.extraFees) + '</span>' : '';
+      var gf = (Number(t.guestFee) || 0) > 0 ? ' <span class="ot-note">+Tamu ' + SF.fmtIDR(t.guestFee) + '</span>' : '';
       var actions = '<button class="btn btn-ghost btn-sm" onclick="printReceipt(\'' + t.id + '\')" title="Cetak struk">' + SF.icon('printer', 14) + '</button>';
       if (SF.isAdmin()) {
         actions += '<button class="btn btn-danger-soft btn-sm" onclick="deleteTransaction(\'' + t.id + '\')" title="Hapus transaksi">' + SF.icon('trash', 14) + '</button>';
@@ -183,7 +184,7 @@
         '<td class="cell-main">Kamar ' + SF.esc(t.roomNumber) + '</td>' +
         '<td>' + SF.esc(t.customerName) + '</td>' +
         '<td>' + SF.esc(t.staffName) + '</td>' +
-        '<td class="mono text-right">' + SF.fmtIDR(t.totalBilled) + ot + '</td>' +
+        '<td class="mono text-right">' + SF.fmtIDR(t.totalBilled) + ot + gf + '</td>' +
         '<td class="mono text-right">' + SF.fmtIDR(t.amountPaid || 0) + '</td>' +
         '<td><span class="badge badge-gray">' + SF.esc(SF.methodLabel(t.paymentMethod)) + '</span></td>' +
         '<td><span class="badge ' + status.cls + '"><span class="dot"></span>' + status.label + '</span>' +
@@ -213,7 +214,7 @@
   function exportFinancesCSV() {
     var list = filteredTxns();
     if (!list.length) { SF.toast('Tidak ada transaksi untuk diekspor', 'warning'); return; }
-    var head = ['ID Transaksi', 'Tanggal', 'Nomor Kamar', 'Pelanggan', 'Staff', 'Check-in', 'Estimasi Check-out', 'Check-out Aktual', 'Durasi (jam)', 'Harga/Jam', 'Biaya Tambahan', 'Diskon', 'Total Tagihan', 'Sudah Dibayar', 'Metode', 'Status Pembayaran', 'Status Transaksi'];
+    var head = ['ID Transaksi', 'Tanggal', 'Nomor Kamar', 'Pelanggan', 'Staff', 'Check-in', 'Estimasi Check-out', 'Check-out Aktual', 'Durasi (jam)', 'Harga/Jam', 'Jumlah Tamu', 'Tamu Kedua', 'Biaya Tamu Tambahan', 'Biaya Tambahan', 'Diskon', 'Total Tagihan', 'Sudah Dibayar', 'Metode', 'Status Pembayaran', 'Status Transaksi'];
     var c = function (v) { v = (v === null || v === undefined) ? '' : String(v); return '"' + v.replace(/"/g, '""') + '"'; };
     var lines = [head.map(c).join(',')];
     list.forEach(function (t) {
@@ -221,7 +222,7 @@
         c(t.id), c(SF.fmtDate(t.createdAt)), c(t.roomNumber), c(t.customerName), c(t.staffName),
         c(SF.fmtDateTime(t.checkInAt)), c(SF.fmtDateTime(t.estimatedCheckOutAt)), c(t.checkOutAt ? SF.fmtDateTime(t.checkOutAt) : ''),
         c(t.actualHours !== null && t.actualHours !== undefined ? t.actualHours : t.durationHours), c(t.pricePerHour),
-        c(t.extraFees), c(t.discount), c(t.totalBilled), c(t.amountPaid),
+        c(t.guestCount || 1), c(t.guest2Name || ''), c(t.guestFee || 0), c(t.extraFees), c(t.discount), c(t.totalBilled), c(t.amountPaid),
         c(SF.methodLabel(t.paymentMethod)), c((SF.PAYMENT_STATUS[t.paymentStatus] || {}).label || t.paymentStatus), c(t.status)
       ].join(','));
     });
@@ -250,11 +251,11 @@
         '<td>' + SF.esc(SF.methodLabel(t.paymentMethod)) + '</td><td>' + SF.esc(status) + '</td></tr>';
     }).join('');
     var html = '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Laporan Transaksi StayFlow</title><style>' +
-      'body{font-family:"Segoe UI",Arial,sans-serif;color:#17203a;padding:26px}' +
+      'body{font-family:"Segoe UI",Arial,sans-serif;color:#1b2530;padding:26px}' +
       'h1{font-size:18px;margin:0 0 2px}h2{font-size:13px;color:#666;font-weight:500;margin:0 0 14px}' +
       'table{width:100%;border-collapse:collapse;font-size:12px}' +
-      'th,td{border:1px solid #d6dce8;padding:6px 8px;text-align:left}' +
-      'th{background:#eff6ff;font-size:11px;text-transform:uppercase}' +
+      'th,td{border:1px solid #d5dae3;padding:6px 8px;text-align:left}' +
+      'th{background:#eef2f5;font-size:11px;text-transform:uppercase}' +
       '.sum{margin-top:12px;font-size:13px}' +
       '</style></head><body>' +
       '<h1>Laporan Transaksi — StayFlow</h1>' +
@@ -269,6 +270,7 @@
   }
 
   function deleteTransaction(id) {
+    if (!SF.isAdmin()) { SF.toast('Hanya Admin yang dapat menghapus transaksi', 'error'); return; }
     var t = SF.getTransactions().find(function (x) { return x.id === id; });
     if (!t) return;
     if (t.status === 'active') { SF.toast('Transaksi aktif tidak dapat dihapus. Selesaikan check-out dulu.', 'warning'); return; }
@@ -459,6 +461,7 @@
   SF.registerView('finances', {
     title: 'Keuangan',
     subtitle: 'Rekap transaksi & pendapatan',
+    eyebrow: 'Laporan Keuangan',
     staffBlocked: true,
     render: render,
     afterRender: afterRender
