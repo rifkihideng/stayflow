@@ -749,7 +749,11 @@
   /* Migrasi: lengkapi field akun staff lama (id, username, jabatan, status) */
   function ensureUsers() {
     var users = getUsers();
-    if (!users.length) return;
+    // Jika daftar staff kosong (mis. semua akun terhapus), pulihkan akun demo bawaan
+    if (!Array.isArray(users) || !users.length) {
+      setUsers(defaultUsers());
+      return;
+    }
     var changed = false;
     users = users.map(function (u, i) {
       if (u.id && u.username && u.jabatan && u.status) return u;
@@ -762,6 +766,11 @@
       if (!copy.createdAt) copy.createdAt = Date.now();
       return copy;
     });
+    // Akun demo staff tercantum di layar login, pastikan selalu tersedia
+    if (!users.some(function (u) { return u.email === 'staff@stayflow.id'; })) {
+      users = users.concat([defaultUsers()[0]]);
+      changed = true;
+    }
     if (changed) setUsers(users);
   }
 
@@ -1328,6 +1337,7 @@
 
     // Hash routing
     window.addEventListener('hashchange', function () {
+      if (!getSession()) return;
       var hash = (location.hash || '#dashboard').replace('#', '');
       navigate(hash);
     });
