@@ -205,6 +205,9 @@
     rooms[1].history.push({ customer: 'Rina Wati', checkInAt: now - 40 * H, checkOutAt: now - 28 * H });
     rooms[2].history.push({ customer: 'Agus Prasetyo', checkInAt: now - 70 * H, checkOutAt: now - 52 * H });
     rooms[5].history.push({ customer: 'Sari Indah', checkInAt: now - 60 * H, checkOutAt: now - 30 * H });
+    rooms[6].history.push({ customer: 'Ani Wijaya', checkInAt: now - 96 * H, checkOutAt: now - 84 * H });
+    rooms[7].history.push({ customer: 'Bambang Haryanto', checkInAt: now - 50 * H, checkOutAt: now - 44 * H });
+    rooms[0].history.push({ customer: 'Tono Supriyadi', checkInAt: now - 7 * H, checkOutAt: now - 1 * H });
 
     var chats = [
       {
@@ -679,6 +682,57 @@
         return link ? Object.assign({}, r, { transactionId: link.txnId }) : r;
       }));
     }
+  }
+
+  /* Seed pembayaran demo: agar halaman Keuangan & kartu Pendapatan
+     tidak kosong saat pertama kali dibuka. Berjalan sekali per cabang. */
+  function ensureDemoPayments() {
+    var FLAG = 'stayflow_demo_finance_v1';
+    if (read(FLAG, false)) return;
+    var now = Date.now();
+
+    function addPayment(txn, amount, method, at, skipTxnUpdate) {
+      var payments = getPayments();
+      var pid = genSeqId('PAY-', payments);
+      payments.push({
+        id: pid, amount: amount, method: method, at: at,
+        staffName: 'Admin StayFlow', bookingId: null, note: '',
+        allocations: [{ txnId: txn.id, amount: amount }]
+      });
+      setPayments(payments);
+      if (skipTxnUpdate) return;
+      setTransactions(getTransactions().map(function (x) {
+        if (x.id !== txn.id) return x;
+        var copy = Object.assign({}, x);
+        copy.paidLog = (x.paidLog || []).concat([{ amount: amount, at: at, method: method, paymentId: pid }]);
+        copy.amountPaid = (Number(x.amountPaid) || 0) + amount;
+        copy.paymentMethod = method;
+        copy.paymentStatus = copy.amountPaid >= (Number(x.totalBilled) || 0) ? 'lunas' : 'belum_dibayar';
+        return copy;
+      }));
+    }
+
+    var txns = getTransactions();
+
+    // Tamu aktif: kamar 102 lunas via QRIS (check-in hari ini)
+    var t102 = txns.find(function (t) { return t.roomNumber === '102' && t.status === 'active'; });
+    if (t102) addPayment(t102, Number(t102.totalBilled) || 0, 'qris', now);
+
+    // Tamu aktif: kamar 105 bayar separuh via transfer (masih menginap)
+    var t105 = txns.find(function (t) { return t.roomNumber === '105' && t.status === 'active'; });
+    if (t105) addPayment(t105, Math.round((Number(t105.totalBilled) || 0) / 2), 'transfer', now);
+
+    // Check-out hari ini: transaksi sudah lunas di ensureTransactions,
+    // cukup catat pembayarannya agar masuk ke buku besar & kartu Pendapatan.
+    txns.forEach(function (t) {
+      if (t.status !== 'completed' || !t.checkOutAt || !isToday(t.checkOutAt)) return;
+      var already = getPayments().some(function (p) {
+        return (p.allocations || []).some(function (a) { return a.txnId === t.id; });
+      });
+      if (!already) addPayment(t, Number(t.amountPaid) || 0, t.paymentMethod || 'tunai', t.checkOutAt, true);
+    });
+
+    write(FLAG, true);
   }
 
   /* ---------- Staff (akun tambahan, admin mengelola) ---------- */
@@ -1243,6 +1297,7 @@
     ensureSeed();
     ensureSettings();
     ensureTransactions();
+    ensureDemoPayments();
     ensureUsers();
     applyTheme();
 
